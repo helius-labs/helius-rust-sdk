@@ -3,13 +3,18 @@
 This guide covers breaking changes between major releases of the Helius Rust SDK and how to
 update your code. The most recent upgrade is listed first.
 
+- [4.x → 5.0](#4x--50)
 - [2.x → 3.0](#2x--30)
 - [1.x → 2.0](#1x--20)
 - [0.x → 1.0](#0x--10)
 
+For 3.x → 4.0, see [Migrating from 3.x](CHANGELOG.md#migrating-from-3x) in the changelog.
+
 ---
 
-## Unreleased: Sender endpoint
+## 4.x → 5.0
+
+### Sender endpoint
 
 Sender now sends to one endpoint, `https://mainnet.helius-rpc.com/fast`, with the client's API key.
 SWQOS-only adds `swqos_only=true`. The regional Sender hosts are closed to new users, and the
@@ -58,7 +63,7 @@ helius.warm_sender_connection("US_EAST").await?;
 let opts = SenderSendOptions::new().with_swqos_only(true);
 ```
 
-## Unreleased: batch wallet identity
+### Batch wallet identity
 
 `get_batch_wallet_identity` now returns `Vec<BatchIdentityResult>`.
 Each entry is a `ResolvedBatchIdentity` (the `Identity` plus optional
@@ -67,6 +72,12 @@ Each entry is a `ResolvedBatchIdentity` (the `Identity` plus optional
 and the `input_domain` that failed) wrapped in `BatchIdentityResult::Unresolved`.
 Match on the enum, or check `entry.is_unresolved()` before reading an identity.
 `Identity` and `get_wallet_identity` are unchanged.
+
+### `GetTransfersByAddressConfig::top_level_instruction`
+
+`GetTransfersByAddressConfig` has a new `top_level_instruction: Option<bool>` field. A struct
+literal that lists every field must add `top_level_instruction: None` to keep the old behavior.
+Literals ending in `..Default::default()` compile unchanged.
 
 ## 2.x → 3.0
 
