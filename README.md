@@ -13,9 +13,9 @@ Interested in contributing to the Helius Rust SDK? Read the following [contribut
 ## Installation
 To start using the Helius Rust SDK in your project, add it as a dependency via `cargo`. Open your project's `Cargo.toml` and add the following line under `[dependencies]`:
 ```toml
-helius = "x.y.z"
+helius = "4.0"
 ```
-where `x.y.z` is your desired version. Alternatively, use `cargo add helius` to add the dependency directly via the command line. This will automatically find the latest version compatible with your project and add it to your `Cargo.toml`.
+where `4.0` is the current version line (see `Cargo.toml` for the latest release). Alternatively, use `cargo add helius` to add the dependency directly via the command line. This will automatically find the latest version compatible with your project and add it to your `Cargo.toml`.
 
 Remember to run `cargo update` regularly to fetch the latest version of the SDK.
 
@@ -23,13 +23,13 @@ Remember to run `cargo update` regularly to fetch the latest version of the SDK.
 The Helius Rust SDK uses the native TLS implementation by default via:
 ```toml
 [dependencies]
-helius = "x.y.z"
+helius = "4.0"
 ```
 
 However, the SDK also supports `rustls`. Add the following to your `Cargo.toml` to use `rustls` instead of the native TLS implementation:
 ```toml
 [dependencies]
-helius = { version = "x.y.z", default-features = false, features = ["rustls"] }
+helius = { version = "4.0", default-features = false, features = ["rustls"] }
 ```
 
 Using `rustls` may be preferred in environments where OpenSSL is not available or when a pure Rust TLS implementation is desired. However, it may not support all the same features as the native TLS implementation
@@ -336,13 +336,13 @@ See `examples/parsed_events/`.
 - [`toggle_webhook`](https://www.helius.dev/docs/api-reference/webhooks/toggle-webhook) - Toggles a webhook on or off without deleting it
 
 ### Wallet API
-- [`get_wallet_identity`](https://www.helius.dev/docs/api-reference/wallet/get-wallet-identity) - Gets identity information (name, type, category) for a known wallet address
-- [`get_batch_wallet_identity`](https://www.helius.dev/docs/api-reference/wallet/get-batch-wallet-identity) - Gets identity information for multiple wallet addresses in a single request (up to 100)
-- [`get_wallet_balances`](https://www.helius.dev/docs/api-reference/wallet/get-wallet-balances) - Gets token and NFT balances for a wallet, sorted by USD value
+- [`get_wallet_identity`](https://www.helius.dev/docs/api-reference/wallet-api/identity) - Gets identity information (name, type, category) for a known wallet address
+- [`get_batch_wallet_identity`](https://www.helius.dev/docs/api-reference/wallet-api/identity) - Gets identity information for multiple wallet addresses in a single request (up to 100)
+- [`get_wallet_balances`](https://www.helius.dev/docs/api-reference/wallet-api/balances) - Gets token and NFT balances for a wallet, sorted by USD value
 - [`get_wallet_balance_at`](https://www.helius.dev/docs/api-reference/wallet-api/balance-at) - Gets a wallet's balance of a specific token or native SOL at a past timestamp, datetime, or slot
-- [`get_wallet_history`](https://www.helius.dev/docs/api-reference/wallet/get-wallet-history) - Gets parsed transaction history with balance changes for a wallet
-- [`get_wallet_transfers`](https://www.helius.dev/docs/api-reference/wallet/get-wallet-transfers) - Gets all token transfer activity for a wallet
-- [`get_wallet_funding_source`](https://www.helius.dev/docs/api-reference/wallet/get-wallet-funding-source) - Discovers the original funding source of a wallet
+- [`get_wallet_history`](https://www.helius.dev/docs/api-reference/wallet-api/history) - Gets parsed transaction history with balance changes for a wallet
+- [`get_wallet_transfers`](https://www.helius.dev/docs/api-reference/wallet-api/transfers) - Gets all token transfer activity for a wallet
+- [`get_wallet_funding_source`](https://www.helius.dev/docs/api-reference/wallet-api/funded-by) - Discovers the original funding source of a wallet
 
 ### Admin API
 - `get_project_usage` - Gets billing-period credits, prepaid credits, subscription details, and per-product usage breakdown for a project
