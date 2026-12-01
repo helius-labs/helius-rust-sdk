@@ -1,4 +1,4 @@
-use helius::error::HeliusError;
+use helius::error::{HeliusError, Result};
 use helius::optimized_transaction::{sender_fast_url, SENDER_FAST_URL};
 use helius::types::{ApiKey, Cluster, SenderSendOptions, SmartTransactionConfig, Timeout};
 use helius::{Helius, HeliusBuilder};
@@ -49,7 +49,7 @@ fn smart_config() -> SmartTransactionConfig {
     SmartTransactionConfig::new(vec![ix], vec![Arc::new(payer)], Timeout::default())
 }
 
-fn expect_invalid_input(result: Result<impl std::fmt::Debug, HeliusError>, expected: &str) {
+fn expect_invalid_input(result: Result<impl std::fmt::Debug>, expected: &str) {
     match result {
         Err(HeliusError::InvalidInput(msg)) => {
             assert!(msg.contains(expected), "expected {expected:?} in {msg:?}")

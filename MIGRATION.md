@@ -19,11 +19,33 @@ gateway has no `/ping` route.
   `SENDER_ENDPOINTS`, `SENDER_REGION_ALIASES`, `sender_ping_url` and `warm_sender_connection` no
   longer exist. Drop any connection-warming loop.
 - **An API key is required.** The gateway rejects keyless requests, so build the client with
-  `.with_api_key(...)`. Without one, the Sender methods return `HeliusError::InvalidInput`
-  ("API key is required for Sender") before building, signing or sending anything.
+  `.with_api_key(...)`. A custom URL that carries the key as `?api-key=...` works too; Sender uses
+  that key when the client has none configured. Without either, the Sender methods return
+  `HeliusError::InvalidInput` ("API key is required for Sender") before building, signing or
+  sending anything.
 - **Mainnet only.** On a devnet client, the Sender methods return `HeliusError::InvalidInput`
   ("Sender is only available on mainnet"). A custom URL defaults the cluster to devnet, so add
   `.with_cluster(Cluster::MainnetBeta)` for a mainnet custom URL.
+- **`Helius::new_with_url` clients can't use Sender.** `new_with_url` has no way to set the
+  cluster, so its clients always count as devnet (as for Parsed Events). Build the client with
+  `HeliusBuilder` instead:
+
+  ```rust
+  // Before
+  let helius = Helius::new_with_url("https://mainnet.helius-rpc.com/?api-key=YOUR_API_KEY")?;
+
+  // After: the key in the URL is used for Sender
+  let helius = HeliusBuilder::new()
+      .with_custom_url("https://mainnet.helius-rpc.com/?api-key=YOUR_API_KEY")?
+      .with_cluster(Cluster::MainnetBeta)
+      .build()
+      .await?;
+  ```
+- **`send_bundle_with_sender` errors are classified by status.** Match on
+  `HeliusError::RateLimitExceeded` (429), `Unauthorized` (401/403) and the other status variants,
+  and on `Network` for transport failures, instead of `InvalidInput`. Every project starts at 0
+  `sendBundle` requests per second, so expect `RateLimitExceeded` until your project's Sender
+  tips unlock bundles; retrying won't help before then.
 - **`sender_fast_url`** now takes `(&ApiKey, swqos_only, mev_protect)` and returns a `Url`, not a
   `String`. `SENDER_FAST_URL` holds the base URL.
 

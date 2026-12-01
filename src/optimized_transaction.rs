@@ -492,13 +492,33 @@ const SENDER_TIP_ACCOUNTS: [&str; 10] = [
 /// regional endpoints to choose from, and no `/ping` warming route.
 ///
 /// Learn more: <https://www.helius.dev/docs/sending-transactions/sender>
+///
+/// # Example
+/// ```
+/// use helius::optimized_transaction::SENDER_FAST_URL;
+///
+/// assert_eq!(SENDER_FAST_URL, "https://mainnet.helius-rpc.com/fast");
+/// ```
 pub const SENDER_FAST_URL: &str = "https://mainnet.helius-rpc.com/fast";
 
 /// The Sender `/fast` URL for a send: `swqos_only=true` for the SWQOS-only tier,
 /// `mev-protect=true` for MEV Protect, then `api-key`.
+///
+/// # Example
+/// ```
+/// use helius::optimized_transaction::sender_fast_url;
+/// use helius::types::ApiKey;
+///
+/// let key = ApiKey::new("your_api_key").unwrap();
+/// let url = sender_fast_url(&key, true, false);
+/// assert_eq!(
+///     url.as_str(),
+///     "https://mainnet.helius-rpc.com/fast?swqos_only=true&api-key=your_api_key"
+/// );
+/// ```
 pub fn sender_fast_url(api_key: &ApiKey, swqos_only: bool, mev_protect: bool) -> Url {
     // SENDER_FAST_URL is a constant, so this can only fail if someone edits it into an invalid
-    // URL; `sender_fast_url_parses` covers that.
+    // URL; `sender_fast_url_parses_and_targets_the_gateway` covers that.
     let mut url: Url = Url::parse(SENDER_FAST_URL).expect("SENDER_FAST_URL must be a valid URL");
     {
         let mut query = url.query_pairs_mut();
@@ -511,6 +531,16 @@ pub fn sender_fast_url(api_key: &ApiKey, swqos_only: bool, mev_protect: bool) ->
         query.append_pair("api-key", api_key.as_str());
     }
     url
+}
+
+/// The `api-key` query parameter on an RPC URL, if it holds a non-empty key. Custom-URL clients
+/// (`HeliusBuilder::with_custom_url`) often carry their key this way instead of in
+/// `Config::api_key`.
+fn rpc_url_api_key(rpc_url: &str) -> Option<ApiKey> {
+    let url: Url = Url::parse(rpc_url).ok()?;
+    let (_, value) = url.query_pairs().find(|(key, _)| key == "api-key")?;
+    // `ApiKey::new` rejects an empty or blank value, so `?api-key=` does not count as a key.
+    ApiKey::new(value.into_owned()).ok()
 }
 
 /// Names a Sender endpoint for an error message: host and path, without the query string.
@@ -528,7 +558,15 @@ fn sender_error_target(url: &reqwest::Url) -> String {
 ///
 /// `endpoint` is the keyed URL from [`Helius::sender_endpoint`]. Transport errors drop the URL
 /// (`reqwest::Error::without_url`) because it carries the API key.
-async fn post_to_sender(endpoint: Url, tx64: &str, skip_preflight: bool) -> Result<Signature> {
+///
+/// `client` is the `Helius` client's shared HTTP client, so sends reuse pooled connections to the
+/// gateway instead of paying a new TCP and TLS handshake each time.
+async fn post_to_sender(
+    client: &reqwest::Client,
+    endpoint: Url,
+    tx64: &str,
+    skip_preflight: bool,
+) -> Result<Signature> {
     let body = json!({
         "jsonrpc": "2.0",
         "id": format!("helius-rust-{}", std::time::SystemTime::now()
@@ -540,7 +578,7 @@ async fn post_to_sender(endpoint: Url, tx64: &str, skip_preflight: bool) -> Resu
         ]
     });
 
-    let res = reqwest::Client::new()
+    let res = client
         .post(endpoint)
         .header("User-Agent", SDK_USER_AGENT)
         .json(&body)
@@ -1794,14 +1832,28 @@ impl Helius {
     ///
     /// Sender is mainnet only and requires an API key. Called before anything is built, signed or
     /// sent, so a client that can't use Sender spends nothing on the attempt.
-    fn require_sender_api_key(&self) -> Result<&ApiKey> {
+    ///
+    /// The key is the client's configured API key, else the `api-key` on its custom RPC URL, so a
+    /// client built with `.with_custom_url("https://mainnet.helius-rpc.com/?api-key=...")` and
+    /// `.with_cluster(Cluster::MainnetBeta)` can use Sender without repeating the key.
+    fn require_sender_api_key(&self) -> Result<ApiKey> {
         ensure_mainnet(&self.config, "Sender")?;
-        self.config.require_api_key("Sender")
+        if let Some(key) = self.config.api_key.as_ref() {
+            return Ok(key.clone());
+        }
+        if let Some(key) = rpc_url_api_key(&self.config.endpoints.rpc) {
+            return Ok(key);
+        }
+        self.config.require_api_key("Sender").cloned()
     }
 
     /// The keyed Sender `/fast` URL for this client; see [`sender_fast_url`].
     fn sender_endpoint(&self, swqos_only: bool, mev_protect: bool) -> Result<Url> {
-        Ok(sender_fast_url(self.require_sender_api_key()?, swqos_only, mev_protect))
+        Ok(sender_fast_url(
+            &self.require_sender_api_key()?,
+            swqos_only,
+            mev_protect,
+        ))
     }
 
     /// Sends a signed tx via Sender `/fast` and polls until confirmed (or until timeout/last valid blockhash expiry).
@@ -1828,7 +1880,7 @@ impl Helius {
         let tx64: String = B64.encode(&wire);
 
         // Send to Sender
-        let sig: Signature = post_to_sender(endpoint, &tx64, opts.skip_preflight).await?;
+        let sig: Signature = post_to_sender(&self.client, endpoint, &tx64, opts.skip_preflight).await?;
 
         // Poll until confirmed (or timeout/last valid blockhash expiry)
         self.confirm_sender_transaction(sig, last_valid_block_height, Instant::now(), &opts, "Transaction")
@@ -1935,6 +1987,12 @@ impl Helius {
     /// # Returns
     /// The signatures of every transaction in the bundle, in submission order,
     /// once all have confirmed (or an error/timeout).
+    ///
+    /// # Errors
+    /// An HTTP error is classified by status, like the other Sender helpers:
+    /// [`HeliusError::RateLimitExceeded`] for 429 (every project starts at 0 `sendBundle`
+    /// requests per second until its Sender tips unlock bundles), [`HeliusError::Unauthorized`]
+    /// for 401/403, and so on. A transport failure is [`HeliusError::Network`].
     pub async fn send_bundle_with_sender<T>(
         &self,
         transactions: &[T],
@@ -1982,23 +2040,29 @@ impl Helius {
             "params": [ encoded, { "encoding": "base64" } ]
         });
 
+        // Sent on the shared client so bundles reuse pooled gateway connections, like single sends.
         // `without_url`: the endpoint carries the API key, which must not reach the error message.
-        let res = reqwest::Client::new()
+        let res = self
+            .client
             .post(endpoint)
             .header("User-Agent", SDK_USER_AGENT)
             .json(&body)
             .send()
             .await
-            .map_err(|e| HeliusError::InvalidInput(format!("Sender bundle request error: {}", e.without_url())))?;
+            .map_err(|e| HeliusError::Network(e.without_url()))?;
 
         let status = res.status();
         if !status.is_success() {
+            // Classified by status, as in `post_to_sender`: every project starts at 0 `sendBundle`
+            // requests per second, so a 429 is the usual answer until tips unlock bundles, and a
+            // caller has to be able to tell it (or a 401/403 for a bad key) from a bad bundle.
+            let target = sender_error_target(res.url());
             let text = error_message(status, &res.bytes().await.unwrap_or_default());
-            return Err(HeliusError::InvalidInput(format!(
-                "Sender bundle HTTP {}: {}",
+            return Err(HeliusError::from_response_status(
                 status,
-                text.chars().take(200).collect::<String>()
-            )));
+                target,
+                text.chars().take(200).collect::<String>(),
+            ));
         }
 
         // Parse the response for an explicit error; the result (bundle id, etc.) is
@@ -2039,6 +2103,47 @@ mod tests {
     fn sender_error_target_is_host_and_path_only() {
         let url = reqwest::Url::parse("https://mainnet.helius-rpc.com/fast?swqos_only=true&api-key=SECRET").unwrap();
         assert_eq!(sender_error_target(&url), "mainnet.helius-rpc.com/fast");
+    }
+
+    /// A mainnet custom-URL client builds the Sender URL from the key the builder was given, or
+    /// from the custom URL's `api-key` if it was given none. Nothing is sent.
+    async fn custom_url_sender_endpoint(rpc_url: &str, api_key: Option<&str>) -> crate::error::Result<String> {
+        let mut builder = crate::HeliusBuilder::new()
+            .with_custom_url(rpc_url)?
+            .with_cluster(crate::types::Cluster::MainnetBeta);
+        if let Some(key) = api_key {
+            builder = builder.with_api_key(key)?;
+        }
+        let helius = builder.build().await?;
+        Ok(helius.sender_endpoint(false, false)?.to_string())
+    }
+
+    #[tokio::test]
+    async fn sender_uses_the_api_key_from_a_custom_rpc_url() {
+        let url = custom_url_sender_endpoint("https://mainnet.helius-rpc.com/?api-key=url-key", None)
+            .await
+            .unwrap();
+        assert_eq!(url, "https://mainnet.helius-rpc.com/fast?api-key=url-key");
+    }
+
+    #[tokio::test]
+    async fn sender_prefers_the_configured_api_key_over_the_custom_rpc_url() {
+        let url = custom_url_sender_endpoint("https://mainnet.helius-rpc.com/?api-key=url-key", Some("configured"))
+            .await
+            .unwrap();
+        assert_eq!(url, "https://mainnet.helius-rpc.com/fast?api-key=configured");
+    }
+
+    /// `?api-key=` with nothing after it is not a key; Sender still asks for one.
+    #[tokio::test]
+    async fn sender_ignores_an_empty_api_key_on_the_custom_rpc_url() {
+        let err = custom_url_sender_endpoint("https://mainnet.helius-rpc.com/?api-key=", None)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, crate::error::HeliusError::InvalidInput(msg) if msg.contains("API key is required for Sender")),
+            "{err:?}"
+        );
     }
 
     /// Mirrors the TS SDK's `senderFastUrl`: each flag adds its own parameter, in this order,
