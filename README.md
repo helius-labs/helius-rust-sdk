@@ -13,9 +13,9 @@ Interested in contributing to the Helius Rust SDK? Read the following [contribut
 ## Installation
 To start using the Helius Rust SDK in your project, add it as a dependency via `cargo`. Open your project's `Cargo.toml` and add the following line under `[dependencies]`:
 ```toml
-helius = "x.y.z"
+helius = "5.0"
 ```
-where `x.y.z` is your desired version. Alternatively, use `cargo add helius` to add the dependency directly via the command line. This will automatically find the latest version compatible with your project and add it to your `Cargo.toml`.
+where `5.0` is the current major version (see [crates.io](https://crates.io/crates/helius) for the latest release). Alternatively, use `cargo add helius` to add the dependency directly via the command line. This will automatically find the latest version compatible with your project and add it to your `Cargo.toml`.
 
 Remember to run `cargo update` regularly to fetch the latest version of the SDK.
 
@@ -23,13 +23,13 @@ Remember to run `cargo update` regularly to fetch the latest version of the SDK.
 The Helius Rust SDK uses the native TLS implementation by default via:
 ```toml
 [dependencies]
-helius = "x.y.z"
+helius = "5.0"
 ```
 
 However, the SDK also supports `rustls`. Add the following to your `Cargo.toml` to use `rustls` instead of the native TLS implementation:
 ```toml
 [dependencies]
-helius = { version = "x.y.z", default-features = false, features = ["rustls"] }
+helius = { version = "5.0", default-features = false, features = ["rustls"] }
 ```
 
 Using `rustls` may be preferred in environments where OpenSSL is not available or when a pure Rust TLS implementation is desired. However, it may not support all the same features as the native TLS implementation
@@ -336,13 +336,13 @@ See `examples/parsed_events/`.
 - [`toggle_webhook`](https://www.helius.dev/docs/api-reference/webhooks/toggle-webhook) - Toggles a webhook on or off without deleting it
 
 ### Wallet API
-- [`get_wallet_identity`](https://www.helius.dev/docs/api-reference/wallet/get-wallet-identity) - Gets identity information (name, type, category) for a known wallet address
-- [`get_batch_wallet_identity`](https://www.helius.dev/docs/api-reference/wallet/get-batch-wallet-identity) - Gets identity information for multiple wallet addresses in a single request (up to 100)
-- [`get_wallet_balances`](https://www.helius.dev/docs/api-reference/wallet/get-wallet-balances) - Gets token and NFT balances for a wallet, sorted by USD value
+- [`get_wallet_identity`](https://www.helius.dev/docs/api-reference/wallet-api/identity) - Gets identity information (name, type, category) for a known wallet address
+- [`get_batch_wallet_identity`](https://www.helius.dev/docs/api-reference/wallet-api/identity) - Gets identity information for multiple wallet addresses in a single request (up to 100)
+- [`get_wallet_balances`](https://www.helius.dev/docs/api-reference/wallet-api/balances) - Gets token and NFT balances for a wallet, sorted by USD value
 - [`get_wallet_balance_at`](https://www.helius.dev/docs/api-reference/wallet-api/balance-at) - Gets a wallet's balance of a specific token or native SOL at a past timestamp, datetime, or slot
-- [`get_wallet_history`](https://www.helius.dev/docs/api-reference/wallet/get-wallet-history) - Gets parsed transaction history with balance changes for a wallet
-- [`get_wallet_transfers`](https://www.helius.dev/docs/api-reference/wallet/get-wallet-transfers) - Gets all token transfer activity for a wallet
-- [`get_wallet_funding_source`](https://www.helius.dev/docs/api-reference/wallet/get-wallet-funding-source) - Discovers the original funding source of a wallet
+- [`get_wallet_history`](https://www.helius.dev/docs/api-reference/wallet-api/history) - Gets parsed transaction history with balance changes for a wallet
+- [`get_wallet_transfers`](https://www.helius.dev/docs/api-reference/wallet-api/transfers) - Gets all token transfer activity for a wallet
+- [`get_wallet_funding_source`](https://www.helius.dev/docs/api-reference/wallet-api/funded-by) - Discovers the original funding source of a wallet
 
 ### Admin API
 - `get_project_usage` - Gets billing-period credits, prepaid credits, subscription details, and per-product usage breakdown for a project
@@ -356,7 +356,8 @@ Admin API access is feature-gated per project and served from `https://admin-api
 - [`send_and_confirm_via_sender`](https://github.com/helius-labs/helius-rust-sdk/blob/47d68afcf644938bc474f609368b214170423bba/src/optimized_transaction.rs#L1023-L1071) - Send a signed tx via Sender `/fast` and poll until confirmed (or until timeout/last valid blockhash expiry)
 - [`send_smart_transaction_with_sender`](https://github.com/helius-labs/helius-rust-sdk/blob/dev/src/optimized_transaction.rs) - Builds an optimized tx and sends it via Sender
 - [`send_bundle_with_sender`](https://github.com/helius-labs/helius-rust-sdk/blob/dev/src/optimized_transaction.rs) - Submits a bundle of up to 5 transactions to Sender Max via `sendBundle`. The caller includes only the 0.001 SOL Sender tip in ≥1 transaction; Helius adds any pathway tips. Landing is tracked per-transaction by signature (not bundle IDs)
-- [`warm_sender_connection`](https://github.com/helius-labs/helius-rust-sdk/blob/47d68afcf644938bc474f609368b214170423bba/src/optimized_transaction.rs#L1009-L1021) - Warms Sender connection by hitting `/ping`
+
+Sender is mainnet only and needs the client's API key. It sends to `https://mainnet.helius-rpc.com/fast` (`?swqos_only=true` for SWQOS-only); on a devnet client, or one without a key, the Sender methods return `HeliusError::InvalidInput` before building or sending anything.
 
 **[MEV Protect](https://www.helius.dev/docs/sending-transactions/mev-protect)** routes transactions away from validators statistically linked to sandwich attacks. It's off by default. Turn it on for a whole client with `HeliusBuilder::with_mev_protect(true)` (or `Config::with_mev_protect(true)`): every send through that client is protected, including `send_transaction`, `send_smart_transaction`, and the Sender helpers. Or set it per call on the Sender helpers, which overrides the client setting:
 
@@ -369,7 +370,7 @@ let helius = HeliusBuilder::new()
     .await?;
 
 // Per-call override for send_smart_transaction_with_sender, send_and_confirm_via_sender, send_bundle_with_sender
-let opts = SenderSendOptions::new().with_region("US_EAST").with_mev_protect(true);
+let opts = SenderSendOptions::new().with_mev_protect(true);
 ```
 
 Only a small fraction of stake is excluded, so the effect on landing rate is small; for the most latency-sensitive flows, measure with and without it first.
@@ -409,7 +410,7 @@ v1 differs from legacy/v0: the compute-unit limit and **total** priority fee (in
 - [`get_priority_fee_estimate`](https://www.helius.dev/docs/api-reference/priority-fee/getpriorityfeeestimate#getpriorityfeeestimate) - Gets an estimate of the priority fees required for a transaction to be processed more quickly
 - [`get_transactions_for_address`](https://www.helius.dev/docs/api-reference/rpc/http/gettransactionsforaddress) - Gets transaction history for a specific address with advanced filtering, sorting, and pagination. Optionally include transactions from associated token accounts
 - `rpc().post_rpc_request_raw` - Sends any DAS / RPC V2 method and returns the JSON-RPC envelope as `Bytes` instead of decoding it, for callers who want to run deserialization of large pages (`getProgramAccountsV2`, `getAssetsByOwner`) on tokio's blocking pool. Pair with `helius::rpc_client::decode_rpc_response`, which unwraps `result` and surfaces a JSON-RPC `error` exactly as the typed methods do
-- [`get_transfers_by_address`](https://www.helius.dev/docs/api-reference/rpc/http/gettransfersbyaddress) - Gets token and native SOL transfers for a specific address with counterparty, mint, direction, amount, slot, block time, sorting, and cursor pagination filters
+- [`get_transfers_by_address`](https://www.helius.dev/docs/api-reference/rpc/http/gettransfersbyaddress) - Gets token and native SOL transfers for a specific address with counterparty, mint, direction, amount, slot, block time, sorting, and cursor pagination filters. Set `top_level_instruction: Some(true)` to return only transfers made by top-level instructions and leave out those made through CPIs, such as the SOL legs of a swap
 - [`get_historical_account_info`](https://www.helius.dev/docs/api-reference/rpc/http/gethistoricalaccountinfo) - (Beta) Gets an account as it was at a past slot, or immediately after a specific transaction within that slot. Each account includes `last_updated_at`, the write that produced it
 - [`get_historical_token_accounts_by_owner`](https://www.helius.dev/docs/api-reference/rpc/http/gethistoricaltokenaccountsbyowner) - (Beta) Gets a page of the SPL Token and Token-2022 accounts a wallet owned at a past slot or transaction, optionally for one mint or token program. `get_all_historical_token_accounts_by_owner` auto-paginates
 
