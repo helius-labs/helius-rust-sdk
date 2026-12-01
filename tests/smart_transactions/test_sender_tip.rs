@@ -8,7 +8,7 @@ use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::{Keypair, Signer};
 use solana_system_interface::instruction as system_instruction;
 
-use super::helpers::setup_mock;
+use super::helpers::{setup_mock, setup_mock_mainnet};
 
 /// A ceiling below the tier minimum is unsatisfiable: no tip is both at least the minimum and at
 /// most the ceiling. It fails fast rather than silently paying above the stated ceiling, and it
@@ -108,7 +108,9 @@ fn test_builder_sets_the_tip_ceiling() {
 /// half-send a transaction.
 #[tokio::test(flavor = "multi_thread")]
 async fn test_send_path_threads_the_ceiling_through() {
-    let (_server, helius) = setup_mock().await;
+    // Mainnet, with a key: Sender's own access check runs first and must pass for the ceiling
+    // check to be reached.
+    let (_server, helius) = setup_mock_mainnet().await;
 
     let payer = Keypair::new();
     let instructions = vec![system_instruction::transfer(&payer.pubkey(), &Pubkey::new_unique(), 1)];
