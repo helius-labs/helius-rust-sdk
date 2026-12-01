@@ -18,12 +18,22 @@ pub async fn setup_mock() -> (Server, Helius) {
 /// Like [`setup_mock`], with the Solana RPC client at the given commitment (`None` keeps the
 /// client default, `finalized`), as `HeliusBuilder::with_commitment` and `Helius::new_async` build it.
 pub async fn setup_mock_with_commitment(commitment: Option<CommitmentConfig>) -> (Server, Helius) {
+    setup_mock_on(Cluster::Devnet, commitment).await
+}
+
+/// Like [`setup_mock`], on a mainnet cluster: Sender is mainnet only, so tests that reach past
+/// Sender's mainnet check need this one.
+pub async fn setup_mock_mainnet() -> (Server, Helius) {
+    setup_mock_on(Cluster::MainnetBeta, None).await
+}
+
+async fn setup_mock_on(cluster: Cluster, commitment: Option<CommitmentConfig>) -> (Server, Helius) {
     let server = Server::new_with_opts_async(mockito::ServerOpts::default()).await;
     let url = server.url();
 
     let config = Arc::new(Config {
         api_key: Some(ApiKey::new("fake_api_key").unwrap()),
-        cluster: Cluster::Devnet,
+        cluster,
         endpoints: HeliusEndpoints {
             api: url.to_string(),
             rpc: url.to_string(),

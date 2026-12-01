@@ -2042,8 +2042,6 @@ impl CreateSmartTransactionSeedConfig {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct SenderSendOptions {
-    /// Must match a key in SENDER_ENDPOINTS (e.g., "Default", "US_EAST")
-    pub region: String,
     /// If `false` (default), uses the **Sender Max** tier (multi-path routing +
     /// priority auction, 0.001 SOL minimum tip). If `true`, uses SWQOS-only
     /// (lower 0.000005 SOL minimum tip) and appends `?swqos_only=true` to `/fast`.
@@ -2082,7 +2080,6 @@ pub struct SenderSendOptions {
 impl Default for SenderSendOptions {
     fn default() -> Self {
         Self {
-            region: "Default".to_string(),
             swqos_only: false,
             skip_preflight: true,
             poll_timeout_ms: 60_000,
@@ -2097,12 +2094,6 @@ impl SenderSendOptions {
     /// Creates a new `SenderSendOptions` with default values.
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Sets the Sender region (must match a key in `SENDER_ENDPOINTS`).
-    pub fn with_region(mut self, region: impl Into<String>) -> Self {
-        self.region = region.into();
-        self
     }
 
     /// Sets the SWQOS-only flag.
