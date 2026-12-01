@@ -13,9 +13,9 @@ Interested in contributing to the Helius Rust SDK? Read the following [contribut
 ## Installation
 To start using the Helius Rust SDK in your project, add it as a dependency via `cargo`. Open your project's `Cargo.toml` and add the following line under `[dependencies]`:
 ```toml
-helius = "4.0"
+helius = "5.0"
 ```
-where `4.0` is the current version line (see `Cargo.toml` for the latest release). Alternatively, use `cargo add helius` to add the dependency directly via the command line. This will automatically find the latest version compatible with your project and add it to your `Cargo.toml`.
+where `5.0` is the current major version (see [crates.io](https://crates.io/crates/helius) for the latest release). Alternatively, use `cargo add helius` to add the dependency directly via the command line. This will automatically find the latest version compatible with your project and add it to your `Cargo.toml`.
 
 Remember to run `cargo update` regularly to fetch the latest version of the SDK.
 
@@ -23,13 +23,13 @@ Remember to run `cargo update` regularly to fetch the latest version of the SDK.
 The Helius Rust SDK uses the native TLS implementation by default via:
 ```toml
 [dependencies]
-helius = "4.0"
+helius = "5.0"
 ```
 
 However, the SDK also supports `rustls`. Add the following to your `Cargo.toml` to use `rustls` instead of the native TLS implementation:
 ```toml
 [dependencies]
-helius = { version = "4.0", default-features = false, features = ["rustls"] }
+helius = { version = "5.0", default-features = false, features = ["rustls"] }
 ```
 
 Using `rustls` may be preferred in environments where OpenSSL is not available or when a pure Rust TLS implementation is desired. However, it may not support all the same features as the native TLS implementation

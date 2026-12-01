@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-01
+
+A major version because Sender moves to the mainnet gateway and three other changes alter public types or error variants. See [`MIGRATION.md`](MIGRATION.md#4x--50) for before-and-after code.
+
+### Migrating from 4.x
+- **Sender:** remove `with_region(...)` and any `warm_sender_connection` loop. Sender clients need an API key and a mainnet cluster; a `Helius::new_with_url` client can't use Sender, so build it with `HeliusBuilder` and `.with_cluster(Cluster::MainnetBeta)`.
+- **`send_bundle_with_sender` errors:** match on the status variants (`RateLimitExceeded`, `Unauthorized`, …) and `Network` instead of `InvalidInput`.
+- **`get_batch_wallet_identity`** returns `Vec<BatchIdentityResult>`. Match on `Resolved` / `Unresolved`, or check `is_unresolved()`.
+- **`GetTransfersByAddressConfig`** has a new `top_level_instruction` field. Struct literals that list every field must add it; literals ending in `..Default::default()` compile unchanged.
+
 ### Added
 - **`getTransfersByAddress` can leave out transfers made through CPIs.** `GetTransfersByAddressConfig::top_level_instruction` (`Option<bool>`, sent as `topLevelInstruction`) returns only transfers made by a transaction's top-level instructions when `Some(true)`. Transfers that programs make through CPIs (inner instructions), such as the SOL legs of a swap, are left out. Unset, the key is omitted and the server default (`false`) applies. `GetTransfersByAddressTransfer::inner_instruction_idx` is now documented: `0` means a top-level transfer, `1` or more a transfer made through a CPI. `examples/helius/get_transfers_by_address.rs` shows the option. **Breaking change (minor in scope):** code constructing `GetTransfersByAddressConfig` with a struct literal that enumerates every field must add the new one; literals ending in `..Default::default()` are unaffected.
 
@@ -408,7 +418,8 @@ Dependency-only release. There are no source changes; 3.0.1 exists so that a fre
 - Integration test suite using `mockito`
 - GitHub Actions CI workflow
 
-[Unreleased]: https://github.com/helius-labs/helius-rust-sdk/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/helius-labs/helius-rust-sdk/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/helius-labs/helius-rust-sdk/compare/v4.0.0...v5.0.0
 [4.0.0]: https://github.com/helius-labs/helius-rust-sdk/compare/v3.1.0...v4.0.0
 [3.1.0]: https://github.com/helius-labs/helius-rust-sdk/compare/v3.0.1...v3.1.0
 [3.0.1]: https://github.com/helius-labs/helius-rust-sdk/compare/v3.0.0...v3.0.1
