@@ -55,8 +55,8 @@ async fn main() -> helius::error::Result<()> {
     // Send a transaction via Helius Sender (ultra-low latency)
     let sig = helius.send_smart_transaction_with_sender(
         SmartTransactionConfig::new(vec![transfer_instruction], vec![wallet_signer], Timeout::default()),
-        // Default, US_SLC, US_EAST, EU_WEST, EU_CENTRAL, EU_NORTH, AP_SINGAPORE, AP_TOKYO
-        SenderSendOptions::new().with_region("US_EAST"),
+        // Mainnet only; sends to https://mainnet.helius-rpc.com/fast with the client's API key
+        SenderSendOptions::new(),
     ).await?;
 
     Ok(())
@@ -182,12 +182,13 @@ For time-sensitive transactions (arbitrage, sniping, liquidations), reliability,
 let sig = helius.send_smart_transaction_with_sender(
     SmartTransactionConfig::new(vec![your_instruction], vec![wallet_signer], Timeout::default()),
     SenderSendOptions::new()
-        .with_region("US_EAST")
         .with_swqos_only(false)       // true = SWQOS-only (0.000005 SOL min tip), false = Sender Max (0.001 SOL min tip)
         .with_poll_timeout_ms(60_000)
         .with_poll_interval_ms(2_000),
 ).await?;
 ```
+
+Sender needs a mainnet client with an API key. It sends to `https://mainnet.helius-rpc.com/fast` (`?swqos_only=true` for SWQOS-only) with the client's key; there are no regions to choose. On a devnet client, or one without a key, the Sender methods return `HeliusError::InvalidInput` before building anything.
 
 `SenderSendOptions` is `#[non_exhaustive]`, so build it with `SenderSendOptions::new()` and the `with_*` methods; a struct literal does not compile outside the crate.
 
@@ -458,7 +459,6 @@ helius.create_smart_transaction_with_tip_for_sender(config, tip)         // Buil
 helius.send_and_confirm_via_sender(tx, last_block, sender_opts)          // Send pre-built tx via Sender
 helius.determine_tip_lamports(swqos_only)                                // Calculate tip amount
 helius.fetch_tip_floor_75th()                                            // Get Jito tip floor
-helius.warm_sender_connection(region)                                    // Warm connection via /ping
 ```
 
 ### Parsed Events (replaces Enhanced Transactions)

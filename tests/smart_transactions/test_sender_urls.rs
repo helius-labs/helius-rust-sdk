@@ -1,88 +1,137 @@
-use helius::optimized_transaction::{sender_fast_url, sender_ping_url, SENDER_ENDPOINTS, SENDER_REGION_ALIASES};
+use helius::error::HeliusError;
+use helius::optimized_transaction::{sender_fast_url, SENDER_FAST_URL};
+use helius::types::{ApiKey, Cluster, SenderSendOptions, SmartTransactionConfig, Timeout};
+use helius::{Helius, HeliusBuilder};
+use solana_sdk::{
+    hash::Hash,
+    pubkey::Pubkey,
+    signature::{Keypair, Signer},
+    transaction::Transaction,
+};
+use solana_system_interface::instruction as system_instruction;
+use std::sync::Arc;
 
 #[test]
-fn test_sender_fast_url_default() {
-    let url = sender_fast_url("Default");
-    assert_eq!(url, "http://sender.helius-rpc.com/fast");
+fn test_sender_fast_url_targets_the_mainnet_gateway() {
+    assert_eq!(SENDER_FAST_URL, "https://mainnet.helius-rpc.com/fast");
+
+    let key = ApiKey::new("test-key").unwrap();
+    assert_eq!(
+        sender_fast_url(&key, false, false).as_str(),
+        "https://mainnet.helius-rpc.com/fast?api-key=test-key"
+    );
 }
 
 #[test]
-fn test_sender_fast_url_us_slc() {
-    let url = sender_fast_url("US_SLC");
-    assert_eq!(url, "http://slc-sender.helius-rpc.com/fast");
+fn test_sender_fast_url_selects_swqos_only_with_the_query_not_the_path() {
+    let key = ApiKey::new("test-key").unwrap();
+    assert_eq!(
+        sender_fast_url(&key, true, false).as_str(),
+        "https://mainnet.helius-rpc.com/fast?swqos_only=true&api-key=test-key"
+    );
+    assert_eq!(
+        sender_fast_url(&key, true, true).as_str(),
+        "https://mainnet.helius-rpc.com/fast?swqos_only=true&mev-protect=true&api-key=test-key"
+    );
 }
 
-#[test]
-fn test_sender_fast_url_eu_central() {
-    let url = sender_fast_url("EU_CENTRAL");
-    assert_eq!(url, "http://fra-sender.helius-rpc.com/fast");
+/// A signed (but never sent) legacy transaction for the send paths, which must fail before
+/// any request.
+fn dummy_transaction() -> Transaction {
+    let payer = Keypair::new();
+    let ix = system_instruction::transfer(&payer.pubkey(), &Pubkey::new_unique(), 1);
+    Transaction::new_signed_with_payer(&[ix], Some(&payer.pubkey()), &[&payer], Hash::new_unique())
 }
 
-#[test]
-fn test_sender_fast_url_ap_tokyo() {
-    let url = sender_fast_url("AP_TOKYO");
-    assert_eq!(url, "http://tyo-sender.helius-rpc.com/fast");
+fn smart_config() -> SmartTransactionConfig {
+    let payer = Keypair::new();
+    let ix = system_instruction::transfer(&payer.pubkey(), &Pubkey::new_unique(), 1);
+    SmartTransactionConfig::new(vec![ix], vec![Arc::new(payer)], Timeout::default())
 }
 
-#[test]
-fn test_sender_fast_url_unknown_region_falls_back() {
-    let url = sender_fast_url("UNKNOWN_REGION");
-    assert_eq!(url, "http://slc-sender.helius-rpc.com/fast");
-}
-
-#[test]
-fn test_sender_ping_url_default() {
-    let url = sender_ping_url("Default");
-    assert_eq!(url, "http://sender.helius-rpc.com/ping");
-}
-
-#[test]
-fn test_sender_ping_url_us_east() {
-    let url = sender_ping_url("US_EAST");
-    assert_eq!(url, "http://ewr-sender.helius-rpc.com/ping");
-}
-
-#[test]
-fn test_sender_region_alias_resolution() {
-    // Hyphenated aliases should resolve to the same URL as underscored keys
-    assert_eq!(sender_fast_url("US-EAST"), sender_fast_url("US_EAST"));
-    assert_eq!(sender_fast_url("EU-CENTRAL"), sender_fast_url("EU_CENTRAL"));
-    assert_eq!(sender_fast_url("AP-TOKYO"), sender_fast_url("AP_TOKYO"));
-    assert_eq!(sender_fast_url("EU-WEST"), sender_fast_url("EU_WEST"));
-    assert_eq!(sender_fast_url("EU-NORTH"), sender_fast_url("EU_NORTH"));
-    assert_eq!(sender_fast_url("AP-SINGAPORE"), sender_fast_url("AP_SINGAPORE"));
-    assert_eq!(sender_fast_url("US-SLC"), sender_fast_url("US_SLC"));
-}
-
-#[test]
-fn test_sender_endpoints_has_all_regions() {
-    let expected_regions = [
-        "Default",
-        "US_SLC",
-        "US_EAST",
-        "EU_WEST",
-        "EU_CENTRAL",
-        "EU_NORTH",
-        "AP_SINGAPORE",
-        "AP_TOKYO",
-    ];
-    for region in &expected_regions {
-        assert!(SENDER_ENDPOINTS.contains_key(region), "Missing region: {}", region);
+fn expect_invalid_input(result: Result<impl std::fmt::Debug, HeliusError>, expected: &str) {
+    match result {
+        Err(HeliusError::InvalidInput(msg)) => {
+            assert!(msg.contains(expected), "expected {expected:?} in {msg:?}")
+        }
+        other => panic!("expected InvalidInput containing {expected:?}, got {other:?}"),
     }
 }
 
-#[test]
-fn test_sender_region_aliases_has_all_aliases() {
-    let expected_aliases = [
-        "US-EAST",
-        "US-SLC",
-        "EU-WEST",
-        "EU-CENTRAL",
-        "EU-NORTH",
-        "AP-SINGAPORE",
-        "AP-TOKYO",
-    ];
-    for alias in &expected_aliases {
-        assert!(SENDER_REGION_ALIASES.contains_key(alias), "Missing alias: {}", alias);
-    }
+/// Every Sender entry point on a devnet client fails before building, signing or sending.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_sender_rejects_devnet_clients() {
+    let helius = Helius::new("test-key", Cluster::Devnet).unwrap();
+    let expected = "Sender is only available on mainnet";
+
+    expect_invalid_input(
+        helius
+            .send_smart_transaction_with_sender(smart_config(), SenderSendOptions::new())
+            .await,
+        expected,
+    );
+    expect_invalid_input(
+        helius
+            .send_and_confirm_via_sender(&dummy_transaction(), 0, SenderSendOptions::new())
+            .await,
+        expected,
+    );
+    expect_invalid_input(
+        helius
+            .send_bundle_with_sender(&[dummy_transaction()], 0, SenderSendOptions::new())
+            .await,
+        expected,
+    );
+}
+
+/// A custom URL defaults the cluster to devnet, so Sender says how to mark it as mainnet.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_sender_on_a_custom_url_needs_an_explicit_mainnet_cluster() {
+    let helius = HeliusBuilder::new()
+        .with_api_key("test-key")
+        .unwrap()
+        .with_custom_url("http://127.0.0.1:9")
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+
+    expect_invalid_input(
+        helius
+            .send_and_confirm_via_sender(&dummy_transaction(), 0, SenderSendOptions::new())
+            .await,
+        "with_cluster(Cluster::MainnetBeta)",
+    );
+}
+
+/// The gateway rejects keyless requests, so a mainnet client without a key fails up front.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_sender_requires_an_api_key() {
+    let helius = HeliusBuilder::new()
+        .with_custom_url("http://127.0.0.1:9")
+        .unwrap()
+        .with_cluster(Cluster::MainnetBeta)
+        .build()
+        .await
+        .unwrap();
+    let expected = "API key is required for Sender";
+
+    expect_invalid_input(
+        helius
+            .send_smart_transaction_with_sender(smart_config(), SenderSendOptions::new())
+            .await,
+        expected,
+    );
+    expect_invalid_input(
+        helius
+            .send_and_confirm_via_sender(&dummy_transaction(), 0, SenderSendOptions::new())
+            .await,
+        expected,
+    );
+    expect_invalid_input(
+        helius
+            .send_bundle_with_sender(&[dummy_transaction()], 0, SenderSendOptions::new())
+            .await,
+        expected,
+    );
 }

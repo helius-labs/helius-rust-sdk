@@ -9,6 +9,33 @@ update your code. The most recent upgrade is listed first.
 
 ---
 
+## Unreleased: Sender endpoint
+
+Sender now sends to one endpoint, `https://mainnet.helius-rpc.com/fast`, with the client's API key.
+SWQOS-only adds `swqos_only=true`. The regional Sender hosts are closed to new users, and the
+gateway has no `/ping` route.
+
+- **Regions are gone.** Remove `.with_region(...)` from `SenderSendOptions`; the `region` field,
+  `SENDER_ENDPOINTS`, `SENDER_REGION_ALIASES`, `sender_ping_url` and `warm_sender_connection` no
+  longer exist. Drop any connection-warming loop.
+- **An API key is required.** The gateway rejects keyless requests, so build the client with
+  `.with_api_key(...)`. Without one, the Sender methods return `HeliusError::InvalidInput`
+  ("API key is required for Sender") before building, signing or sending anything.
+- **Mainnet only.** On a devnet client, the Sender methods return `HeliusError::InvalidInput`
+  ("Sender is only available on mainnet"). A custom URL defaults the cluster to devnet, so add
+  `.with_cluster(Cluster::MainnetBeta)` for a mainnet custom URL.
+- **`sender_fast_url`** now takes `(&ApiKey, swqos_only, mev_protect)` and returns a `Url`, not a
+  `String`. `SENDER_FAST_URL` holds the base URL.
+
+```rust
+// Before
+let opts = SenderSendOptions::new().with_region("US_EAST").with_swqos_only(true);
+helius.warm_sender_connection("US_EAST").await?;
+
+// After
+let opts = SenderSendOptions::new().with_swqos_only(true);
+```
+
 ## Unreleased: batch wallet identity
 
 `get_batch_wallet_identity` now returns `Vec<BatchIdentityResult>`.
@@ -242,7 +269,7 @@ let opts = SenderSendOptions { region: Some(r), swqos_only: true, ..Default::def
 
 // After
 let opts = SenderSendOptions::new()
-    .with_region(r)
+    .with_region(r) // removed later; see "Unreleased: Sender endpoint"
     .with_swqos_only(true);
 ```
 
