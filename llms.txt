@@ -1,6 +1,6 @@
 ---
 url: https://github.com/helius-labs/helius-rust-sdk
-last_updated: 2026-11-13
+last_updated: 2026-12-01
 ---
 
 # Helius Rust SDK
@@ -12,7 +12,7 @@ last_updated: 2026-11-13
 The Helius Rust SDK provides asynchronous access to Helius APIs and enhanced Solana RPC functionality. It simplifies Solana development with high-level abstractions for assets, transactions, webhooks, staking, and ultra-low latency transaction submission via Helius Sender.
 
 - Crate: `helius` (crates.io)
-- Version: 4.0.x
+- Version: 5.0.x
 - Changelog: https://github.com/helius-labs/helius-rust-sdk/blob/dev/CHANGELOG.md
 - Rust: 1.97.1+ (edition 2021)
 - Async Runtime: tokio
@@ -43,7 +43,7 @@ Use the Helius Rust SDK when you need to:
 Add to your `Cargo.toml`:
 ```toml
 [dependencies]
-helius = "4.0"
+helius = "5.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -298,7 +298,7 @@ let config = SmartTransactionConfig::new(vec![transfer_instruction], vec![payer_
 // Send via Helius Sender (recommended). The SDK derives and appends the Sender tip.
 let signature = helius.send_smart_transaction_with_sender(
     config,
-    SenderSendOptions::new().with_region("US_EAST"),
+    SenderSendOptions::new(), // mainnet only; needs the client's API key
 ).await?;
 
 // Get a priority fee estimate if building the transaction yourself
@@ -325,7 +325,7 @@ let helius = HeliusBuilder::new()
     .await?;
 
 // Overrides the client setting for this send only
-let opts = SenderSendOptions::new().with_region("US_EAST").with_mev_protect(true);
+let opts = SenderSendOptions::new().with_mev_protect(true);
 ```
 
 Learn more: https://www.helius.dev/docs/api-reference/sender/llms.txt
@@ -442,7 +442,20 @@ if let Some(token) = transfers.pagination_token {
         }),
     ).await?;
 }
+
+// Only transfers made by top-level instructions. Transfers made through CPIs
+// (inner instructions), such as the SOL legs of a swap, are left out.
+// Defaults to false on the server.
+let top_level = helius.rpc().get_transfers_by_address(
+    "wallet_address".to_string(),
+    Some(GetTransfersByAddressConfig {
+        top_level_instruction: Some(true),
+        ..Default::default()
+    }),
+).await?;
 ```
+
+In each `GetTransfersByAddressTransfer`, `inner_instruction_idx` is `0` for a transfer made by a top-level instruction and `1` or more for one made through a CPI (inner instruction).
 
 #### getHistoricalAccountInfo / getHistoricalTokenAccountsByOwner (Beta)
 
@@ -895,11 +908,11 @@ tokio::spawn(async move {
 ```toml
 # Default: native TLS (OpenSSL)
 [dependencies]
-helius = "4.0"
+helius = "5.0"
 
 # Alternative: rustls (pure Rust, no OpenSSL dependency)
 [dependencies]
-helius = { version = "4.0", default-features = false, features = ["rustls"] }
+helius = { version = "5.0", default-features = false, features = ["rustls"] }
 ```
 
 ## Plans and Rate Limits

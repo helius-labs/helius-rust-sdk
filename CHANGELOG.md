@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-01
+
+A major version because Sender moves to the mainnet gateway and three other changes alter public types or error variants. See [`MIGRATION.md`](MIGRATION.md#4x--50) for before-and-after code.
+
+### Migrating from 4.x
+- **Sender:** remove `with_region(...)` and any `warm_sender_connection` loop. Sender clients need an API key and a mainnet cluster; a `Helius::new_with_url` client can't use Sender, so build it with `HeliusBuilder` and `.with_cluster(Cluster::MainnetBeta)`.
+- **`send_bundle_with_sender` errors:** match on the status variants (`RateLimitExceeded`, `Unauthorized`, …) and `Network` instead of `InvalidInput`.
+- **`get_batch_wallet_identity`** returns `Vec<BatchIdentityResult>`. Match on `Resolved` / `Unresolved`, or check `is_unresolved()`.
+- **`GetTransfersByAddressConfig`** has a new `top_level_instruction` field. Struct literals that list every field must add it; literals ending in `..Default::default()` compile unchanged.
+
+### Added
+- **`getTransfersByAddress` can leave out transfers made through CPIs.** `GetTransfersByAddressConfig::top_level_instruction` (`Option<bool>`, sent as `topLevelInstruction`) returns only transfers made by a transaction's top-level instructions when `Some(true)`. Transfers that programs make through CPIs (inner instructions), such as the SOL legs of a swap, are left out. Unset, the key is omitted and the server default (`false`) applies. `GetTransfersByAddressTransfer::inner_instruction_idx` is now documented: `0` means a top-level transfer, `1` or more a transfer made through a CPI. `examples/helius/get_transfers_by_address.rs` shows the option. **Breaking change (minor in scope):** code constructing `GetTransfersByAddressConfig` with a struct literal that enumerates every field must add the new one; literals ending in `..Default::default()` are unaffected.
+
+### Changed
+- **Breaking: Sender sends to the mainnet gateway, with the API key.** Customers no longer use regional Sender endpoints, and the regional hosts are closed to new users. Sender Max and SWQOS-only both send to `https://mainnet.helius-rpc.com/fast` (SWQOS-only adds `swqos_only=true`), with the client's API key as the `api-key` query parameter. Removed: `SenderSendOptions::region` and `with_region`, `SENDER_ENDPOINTS`, `SENDER_REGION_ALIASES`, `sender_ping_url` and `warm_sender_connection` (the gateway has no `/ping` route). `sender_fast_url` now takes `(&ApiKey, swqos_only, mev_protect)` and returns a `Url`; `SENDER_FAST_URL` is the base URL. The `phf` dependency is gone. See `MIGRATION.md`.
+- **Breaking: the Sender methods check the client first.** `send_smart_transaction_with_sender`, `send_and_confirm_via_sender` and `send_bundle_with_sender` return `HeliusError::InvalidInput` on a devnet client ("Sender is only available on mainnet") or one without an API key ("API key is required for Sender"), before fetching the tip floor, building, signing or sending anything. A custom URL defaults to devnet, so set `.with_cluster(Cluster::MainnetBeta)` for a mainnet one. A client without a configured key uses the `api-key` on its custom RPC URL, if there is one. `Helius::new_with_url` clients always count as devnet; build mainnet custom-URL clients with `HeliusBuilder`.
+- **Breaking: an unresolved domain no longer fails the whole batch identity lookup.** `get_batch_wallet_identity` now returns `Vec<BatchIdentityResult>`, in request order. `Resolved` holds a `ResolvedBatchIdentity` (the `Identity` plus the optional `inputDomain`). `Unresolved` holds an `UnresolvedBatchIdentity` with the domain that could not be resolved. Before, one unresolved domain made the whole response fail to deserialize. See `MIGRATION.md`. (#258)
+
+### Fixed
+- **Sender transport errors no longer carry the request URL.** Now that the Sender URL holds the API key, `reqwest` errors from Sender (refused connections, timeouts, unreadable responses) drop the URL before they become a `HeliusError`, so the key never reaches an error message or log.
+- **Breaking: `send_bundle_with_sender` errors are classified by status.** An HTTP error is now `RateLimitExceeded` (429), `Unauthorized` (401/403), `BadRequest`, and so on, and a transport failure is `Network`, like the other Sender methods. Before, every failure was `InvalidInput`. Every project starts at 0 `sendBundle` requests per second, so `RateLimitExceeded` is the usual answer until its Sender tips unlock bundles.
+- **Sender sends reuse connections.** The Sender methods send on the client's shared HTTP client instead of a new one per call, so repeated sends to the gateway skip the TCP and TLS handshake. A client set with `HeliusBuilder::with_http_client` now also applies to Sender.
+- **A transaction that already landed returns as soon as a resend reports it.** When a resend from `send_and_confirm_transaction` (and so `send_smart_transaction`) fails preflight with `AlreadyProcessed`, the SDK now reads the signature status right away. It returns the signature if the transaction is confirmed, or its error if it failed on-chain. Before, it kept resending every 500 ms until the blockhash expired or the timeout (60 s by default) passed, and only then read the status. (#250)
+
 ## [4.0.0] - 2026-11-13
 
 A major version because two fixes change public types (#245, #249). Most code upgrades without changes; see [Migrating from 3.x](#migrating-from-3x).
@@ -394,7 +418,8 @@ Dependency-only release. There are no source changes; 3.0.1 exists so that a fre
 - Integration test suite using `mockito`
 - GitHub Actions CI workflow
 
-[Unreleased]: https://github.com/helius-labs/helius-rust-sdk/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/helius-labs/helius-rust-sdk/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/helius-labs/helius-rust-sdk/compare/v4.0.0...v5.0.0
 [4.0.0]: https://github.com/helius-labs/helius-rust-sdk/compare/v3.1.0...v4.0.0
 [3.1.0]: https://github.com/helius-labs/helius-rust-sdk/compare/v3.0.1...v3.1.0
 [3.0.1]: https://github.com/helius-labs/helius-rust-sdk/compare/v3.0.0...v3.0.1

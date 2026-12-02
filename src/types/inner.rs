@@ -2042,8 +2042,6 @@ impl CreateSmartTransactionSeedConfig {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct SenderSendOptions {
-    /// Must match a key in SENDER_ENDPOINTS (e.g., "Default", "US_EAST")
-    pub region: String,
     /// If `false` (default), uses the **Sender Max** tier (multi-path routing +
     /// priority auction, 0.001 SOL minimum tip). If `true`, uses SWQOS-only
     /// (lower 0.000005 SOL minimum tip) and appends `?swqos_only=true` to `/fast`.
@@ -2082,7 +2080,6 @@ pub struct SenderSendOptions {
 impl Default for SenderSendOptions {
     fn default() -> Self {
         Self {
-            region: "Default".to_string(),
             swqos_only: false,
             skip_preflight: true,
             poll_timeout_ms: 60_000,
@@ -2097,12 +2094,6 @@ impl SenderSendOptions {
     /// Creates a new `SenderSendOptions` with default values.
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Sets the Sender region (must match a key in `SENDER_ENDPOINTS`).
-    pub fn with_region(mut self, region: impl Into<String>) -> Self {
-        self.region = region.into();
-        self
     }
 
     /// Sets the SWQOS-only flag.
@@ -3208,6 +3199,11 @@ pub struct GetTransfersByAddressConfig {
     /// Native SOL grouping mode
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sol_mode: Option<GetTransfersByAddressSolMode>,
+    /// Only return transfers made by the transaction's top-level instructions.
+    /// Transfers made through CPIs (inner instructions), such as the SOL legs
+    /// of a swap, are excluded. Defaults to `false` on the server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top_level_instruction: Option<bool>,
     /// Combined filters for amount, block time, and slot
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filters: Option<GetTransfersByAddressFilters>,
@@ -3303,6 +3299,8 @@ pub struct GetTransfersByAddressTransfer {
     pub confirmation_status: TransferConfirmationStatus,
     pub transaction_idx: u64,
     pub instruction_idx: u64,
+    /// `0` for a transfer made by a top-level instruction; `1` or more for a
+    /// transfer made through a CPI (inner instruction).
     pub inner_instruction_idx: u64,
 }
 
@@ -3328,6 +3326,71 @@ pub struct Identity {
     pub category: String,
     /// Additional classification tags
     pub tags: Vec<String>,
+}
+
+/// A resolved entry in a batch identity lookup, with the queried domain when
+/// the input was a domain.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct ResolvedBatchIdentity {
+    #[serde(flatten)]
+    pub identity: Identity,
+    /// SNS/ANS domain from the request, present when the input was a domain.
+    #[serde(rename = "inputDomain", default, skip_serializing_if = "Option::is_none")]
+    pub input_domain: Option<String>,
+}
+
+/// A batch entry whose domain input could not be resolved. The batch still
+/// succeeds and keeps request order.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct UnresolvedBatchIdentity {
+    /// Always `None`; the API returns null for unresolved domains.
+    pub address: Option<String>,
+    /// Always `"unknown"`.
+    #[serde(rename = "type")]
+    pub entity_type: String,
+    /// SNS/ANS domain that could not be resolved.
+    #[serde(rename = "inputDomain")]
+    pub input_domain: String,
+    /// Always `true`; check `is_unresolved()` before reading an identity.
+    pub unresolved: bool,
+}
+
+/// One entry in a batch identity response: resolved, or an SNS/ANS domain
+/// that could not be resolved.
+///
+/// Entries with `"unresolved": true` deserialize as `Unresolved`; all others as
+/// `Resolved`.
+#[derive(Serialize, Debug, Clone)]
+#[serde(untagged)]
+pub enum BatchIdentityResult {
+    Resolved(ResolvedBatchIdentity),
+    Unresolved(UnresolvedBatchIdentity),
+}
+
+// Dispatch on the `unresolved` flag rather than `#[serde(untagged)]`, so a malformed
+// resolved entry reports the offending field instead of "did not match any variant".
+impl<'de> Deserialize<'de> for BatchIdentityResult {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error;
+
+        let value = Value::deserialize(deserializer)?;
+        if value.get("unresolved").and_then(Value::as_bool) == Some(true) {
+            serde_json::from_value(value)
+                .map(Self::Unresolved)
+                .map_err(D::Error::custom)
+        } else {
+            serde_json::from_value(value)
+                .map(Self::Resolved)
+                .map_err(D::Error::custom)
+        }
+    }
+}
+
+impl BatchIdentityResult {
+    /// Whether this entry is an unresolved domain, mirroring the API's `unresolved` flag.
+    pub fn is_unresolved(&self) -> bool {
+        matches!(self, Self::Unresolved(_))
+    }
 }
 
 /// Request body for batch identity lookup

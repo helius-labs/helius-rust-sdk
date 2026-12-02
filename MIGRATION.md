@@ -3,11 +3,81 @@
 This guide covers breaking changes between major releases of the Helius Rust SDK and how to
 update your code. The most recent upgrade is listed first.
 
+- [4.x → 5.0](#4x--50)
 - [2.x → 3.0](#2x--30)
 - [1.x → 2.0](#1x--20)
 - [0.x → 1.0](#0x--10)
 
+For 3.x → 4.0, see [Migrating from 3.x](CHANGELOG.md#migrating-from-3x) in the changelog.
+
 ---
+
+## 4.x → 5.0
+
+### Sender endpoint
+
+Sender now sends to one endpoint, `https://mainnet.helius-rpc.com/fast`, with the client's API key.
+SWQOS-only adds `swqos_only=true`. The regional Sender hosts are closed to new users, and the
+gateway has no `/ping` route.
+
+- **Regions are gone.** Remove `.with_region(...)` from `SenderSendOptions`; the `region` field,
+  `SENDER_ENDPOINTS`, `SENDER_REGION_ALIASES`, `sender_ping_url` and `warm_sender_connection` no
+  longer exist. Drop any connection-warming loop.
+- **An API key is required.** The gateway rejects keyless requests, so build the client with
+  `.with_api_key(...)`. A custom URL that carries the key as `?api-key=...` works too; Sender uses
+  that key when the client has none configured. Without either, the Sender methods return
+  `HeliusError::InvalidInput` ("API key is required for Sender") before building, signing or
+  sending anything.
+- **Mainnet only.** On a devnet client, the Sender methods return `HeliusError::InvalidInput`
+  ("Sender is only available on mainnet"). A custom URL defaults the cluster to devnet, so add
+  `.with_cluster(Cluster::MainnetBeta)` for a mainnet custom URL.
+- **`Helius::new_with_url` clients can't use Sender.** `new_with_url` has no way to set the
+  cluster, so its clients always count as devnet (as for Parsed Events). Build the client with
+  `HeliusBuilder` instead:
+
+  ```rust
+  // Before
+  let helius = Helius::new_with_url("https://mainnet.helius-rpc.com/?api-key=YOUR_API_KEY")?;
+
+  // After: the key in the URL is used for Sender
+  let helius = HeliusBuilder::new()
+      .with_custom_url("https://mainnet.helius-rpc.com/?api-key=YOUR_API_KEY")?
+      .with_cluster(Cluster::MainnetBeta)
+      .build()
+      .await?;
+  ```
+- **`send_bundle_with_sender` errors are classified by status.** Match on
+  `HeliusError::RateLimitExceeded` (429), `Unauthorized` (401/403) and the other status variants,
+  and on `Network` for transport failures, instead of `InvalidInput`. Every project starts at 0
+  `sendBundle` requests per second, so expect `RateLimitExceeded` until your project's Sender
+  tips unlock bundles; retrying won't help before then.
+- **`sender_fast_url`** now takes `(&ApiKey, swqos_only, mev_protect)` and returns a `Url`, not a
+  `String`. `SENDER_FAST_URL` holds the base URL.
+
+```rust
+// Before
+let opts = SenderSendOptions::new().with_region("US_EAST").with_swqos_only(true);
+helius.warm_sender_connection("US_EAST").await?;
+
+// After
+let opts = SenderSendOptions::new().with_swqos_only(true);
+```
+
+### Batch wallet identity
+
+`get_batch_wallet_identity` now returns `Vec<BatchIdentityResult>`.
+Each entry is a `ResolvedBatchIdentity` (the `Identity` plus optional
+`input_domain`) wrapped in `BatchIdentityResult::Resolved`, or an
+`UnresolvedBatchIdentity` (`address: None`, `type: "unknown"`, `unresolved: true`,
+and the `input_domain` that failed) wrapped in `BatchIdentityResult::Unresolved`.
+Match on the enum, or check `entry.is_unresolved()` before reading an identity.
+`Identity` and `get_wallet_identity` are unchanged.
+
+### `GetTransfersByAddressConfig::top_level_instruction`
+
+`GetTransfersByAddressConfig` has a new `top_level_instruction: Option<bool>` field. A struct
+literal that lists every field must add `top_level_instruction: None` to keep the old behavior.
+Literals ending in `..Default::default()` compile unchanged.
 
 ## 2.x → 3.0
 
@@ -232,7 +302,7 @@ let opts = SenderSendOptions { region: Some(r), swqos_only: true, ..Default::def
 
 // After
 let opts = SenderSendOptions::new()
-    .with_region(r)
+    .with_region(r) // removed later; see "Unreleased: Sender endpoint"
     .with_swqos_only(true);
 ```
 
