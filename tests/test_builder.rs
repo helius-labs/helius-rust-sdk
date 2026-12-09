@@ -67,7 +67,7 @@ fn test_validate_rpc_url_rejects_invalid_url() {
 
 #[test]
 fn test_validate_ws_url_wss() {
-    assert!(helius::types::validate_ws_url("wss://atlas-mainnet.helius-rpc.com").is_ok());
+    assert!(helius::types::validate_ws_url("wss://mainnet.helius-rpc.com").is_ok());
 }
 
 #[test]

@@ -7,13 +7,13 @@ use helius::websocket::{
 #[test]
 fn test_get_url_mainnet() {
     let url = EnhancedWebsocket::get_url(&Cluster::MainnetBeta, "test_key").unwrap();
-    assert_eq!(url, "wss://atlas-mainnet.helius-rpc.com/?api-key=test_key");
+    assert_eq!(url, "wss://mainnet.helius-rpc.com/?api-key=test_key");
 }
 
 #[test]
 fn test_get_url_devnet() {
     let url = EnhancedWebsocket::get_url(&Cluster::Devnet, "test_key").unwrap();
-    assert_eq!(url, "wss://atlas-devnet.helius-rpc.com/?api-key=test_key");
+    assert_eq!(url, "wss://devnet.helius-rpc.com/?api-key=test_key");
 }
 
 #[test]
@@ -28,7 +28,7 @@ fn test_get_url_staked_mainnet_errors() {
 #[test]
 fn test_get_url_empty_api_key() {
     let url = EnhancedWebsocket::get_url(&Cluster::MainnetBeta, "").unwrap();
-    assert_eq!(url, "wss://atlas-mainnet.helius-rpc.com/?api-key=");
+    assert_eq!(url, "wss://mainnet.helius-rpc.com/?api-key=");
 }
 
 #[test]
@@ -36,7 +36,7 @@ fn test_get_url_api_key_with_special_characters() {
     let url = EnhancedWebsocket::get_url(&Cluster::MainnetBeta, "key-with_special.chars123").unwrap();
     assert_eq!(
         url,
-        "wss://atlas-mainnet.helius-rpc.com/?api-key=key-with_special.chars123"
+        "wss://mainnet.helius-rpc.com/?api-key=key-with_special.chars123"
     );
 }
 
@@ -44,11 +44,11 @@ fn test_get_url_api_key_with_special_characters() {
 fn test_websocket_url_constants() {
     assert_eq!(
         ENHANCED_WEBSOCKET_URL_MAINNET,
-        "wss://atlas-mainnet.helius-rpc.com/?api-key="
+        "wss://mainnet.helius-rpc.com/?api-key="
     );
     assert_eq!(
         ENHANCED_WEBSOCKET_URL_DEVNET,
-        "wss://atlas-devnet.helius-rpc.com/?api-key="
+        "wss://devnet.helius-rpc.com/?api-key="
     );
 }
 

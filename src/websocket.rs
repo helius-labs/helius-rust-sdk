@@ -32,11 +32,11 @@ use tokio_tungstenite::{
 
 /// Base WebSocket URL for the Helius enhanced (Geyser) endpoint on mainnet.
 /// The API key is appended as a query parameter.
-pub const ENHANCED_WEBSOCKET_URL_MAINNET: &str = "wss://atlas-mainnet.helius-rpc.com/?api-key=";
+pub const ENHANCED_WEBSOCKET_URL_MAINNET: &str = "wss://mainnet.helius-rpc.com/?api-key=";
 
 /// Base WebSocket URL for the Helius enhanced (Geyser) endpoint on devnet.
 /// The API key is appended as a query parameter.
-pub const ENHANCED_WEBSOCKET_URL_DEVNET: &str = "wss://atlas-devnet.helius-rpc.com/?api-key=";
+pub const ENHANCED_WEBSOCKET_URL_DEVNET: &str = "wss://devnet.helius-rpc.com/?api-key=";
 
 /// Default interval in seconds between WebSocket ping frames sent to keep the connection alive.
 pub const DEFAULT_PING_DURATION_SECONDS: u64 = 10;
@@ -309,12 +309,12 @@ impl EnhancedWebsocket {
     /// // For Mainnet
     /// let mainnet_url = EnhancedWebsocket::get_url(&Cluster::MainnetBeta, api_key).expect("Failed to get URL");
     /// println!("Mainnet URL: {}", mainnet_url);
-    /// assert!(mainnet_url.eq("wss://atlas-mainnet.helius-rpc.com/?api-key=your_api_key"));
+    /// assert!(mainnet_url.eq("wss://mainnet.helius-rpc.com/?api-key=your_api_key"));
     ///
     /// // For Devnet
     /// let devnet_url = EnhancedWebsocket::get_url(&Cluster::Devnet, api_key).expect("Failed to get URL");
     /// println!("Devnet URL: {}", devnet_url);
-    /// assert!(devnet_url.eq("wss://atlas-devnet.helius-rpc.com/?api-key=your_api_key"));
+    /// assert!(devnet_url.eq("wss://devnet.helius-rpc.com/?api-key=your_api_key"));
     ///
     /// // For Staked Mainnet (will error)
     /// let staked_result = EnhancedWebsocket::get_url(&Cluster::StakedMainnetBeta, api_key);
@@ -331,7 +331,7 @@ impl EnhancedWebsocket {
         }
     }
 
-    /// Expects enhanced websocket endpoint: wss://atlas-mainnet.helius-rpc.com?api-key=<API_KEY>
+    /// Expects enhanced websocket endpoint: wss://mainnet.helius-rpc.com/?api-key=<API_KEY>
     pub async fn new(url: &str, ping_interval_secs: Option<u64>, pong_timeout_secs: Option<u64>) -> Result<Self> {
         let (ws, _response) = connect_async(url).await.map_err(HeliusError::Tungstenite)?;
 
