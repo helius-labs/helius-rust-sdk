@@ -148,7 +148,7 @@ pub fn validate_rpc_url(url: &str) -> Result<Url> {
 /// use helius::types::validate_ws_url;
 ///
 /// // Valid URLs
-/// assert!(validate_ws_url("wss://atlas-mainnet.helius-rpc.com").is_ok());
+/// assert!(validate_ws_url("wss://mainnet.helius-rpc.com").is_ok());
 /// assert!(validate_ws_url("ws://localhost:8900").is_ok());
 ///
 /// // Invalid URLs
