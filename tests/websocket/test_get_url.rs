@@ -34,22 +34,13 @@ fn test_get_url_empty_api_key() {
 #[test]
 fn test_get_url_api_key_with_special_characters() {
     let url = EnhancedWebsocket::get_url(&Cluster::MainnetBeta, "key-with_special.chars123").unwrap();
-    assert_eq!(
-        url,
-        "wss://mainnet.helius-rpc.com/?api-key=key-with_special.chars123"
-    );
+    assert_eq!(url, "wss://mainnet.helius-rpc.com/?api-key=key-with_special.chars123");
 }
 
 #[test]
 fn test_websocket_url_constants() {
-    assert_eq!(
-        ENHANCED_WEBSOCKET_URL_MAINNET,
-        "wss://mainnet.helius-rpc.com/?api-key="
-    );
-    assert_eq!(
-        ENHANCED_WEBSOCKET_URL_DEVNET,
-        "wss://devnet.helius-rpc.com/?api-key="
-    );
+    assert_eq!(ENHANCED_WEBSOCKET_URL_MAINNET, "wss://mainnet.helius-rpc.com/?api-key=");
+    assert_eq!(ENHANCED_WEBSOCKET_URL_DEVNET, "wss://devnet.helius-rpc.com/?api-key=");
 }
 
 #[test]
