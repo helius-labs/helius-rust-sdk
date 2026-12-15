@@ -3,12 +3,53 @@
 This guide covers breaking changes between major releases of the Helius Rust SDK and how to
 update your code. The most recent upgrade is listed first.
 
+- [5.x → Unreleased](#5x--unreleased)
 - [4.x → 5.0](#4x--50)
 - [2.x → 3.0](#2x--30)
 - [1.x → 2.0](#1x--20)
 - [0.x → 1.0](#0x--10)
 
 For 3.x → 4.0, see [Migrating from 3.x](CHANGELOG.md#migrating-from-3x) in the changelog.
+
+---
+
+## 5.x → Unreleased
+
+### Solana 4.5 crates
+
+The SDK now builds on the Agave 4.5 crates and needs Rust 1.99.1 or newer. Agave 4.5 uses
+`solana-transaction` 6, `solana-message` 6, and `solana-transaction-error` 4, but `solana-sdk`
+5.0.0 still re-exports older versions of those crates. The same type name from the two sources is
+two different Rust types, so a transaction built from `solana_sdk::transaction` no longer fits the
+SDK:
+
+```text
+error[E0308]: mismatched types: expected `VersionedTransaction`, found a different `VersionedTransaction`
+```
+
+Add the crates and import these types from them. Keys, hashes, signers, and instructions can stay
+on `solana_sdk`.
+
+```toml
+[dependencies]
+solana-message = "6"
+solana-sdk = "5"
+solana-transaction = "6"
+solana-transaction-error = "4"
+```
+
+```rust
+// Before
+use solana_sdk::{
+    message::{v0, AddressLookupTableAccount, VersionedMessage},
+    transaction::{Transaction, TransactionError, VersionedTransaction},
+};
+
+// After
+use solana_message::{v0, AddressLookupTableAccount, VersionedMessage};
+use solana_transaction::{versioned::VersionedTransaction, Transaction};
+use solana_transaction_error::TransactionError;
+```
 
 ---
 

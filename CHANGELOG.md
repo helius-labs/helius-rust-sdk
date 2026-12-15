@@ -6,9 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Migrating from 5.x
+- **Import transaction and message types from `solana-transaction` 6 and `solana-message` 6,** not from `solana_sdk::transaction` or `solana_sdk::message`. This covers `Transaction`, `VersionedTransaction`, `VersionedMessage`, `v0::Message`, and `AddressLookupTableAccount`. Take `TransactionError` from `solana-transaction-error` 4. Types from the old paths no longer match the SDK's and fail to compile with "expected `VersionedTransaction`, found a different `VersionedTransaction`". See [`MIGRATION.md`](MIGRATION.md#5x--unreleased).
+- **Use Rust 1.99.1 or newer.**
+
 ### Changed
-- **Breaking: the Solana crates move to Agave 4.5.0.** `solana-client`, `solana-rpc-client-api`, `solana-account-decoder`, and `solana-transaction-status-client-types` are pinned to `=4.5.0`, with `solana-sdk` 5.0.0, `solana-stake-interface` 5.1.1, and `wincode` 0.6.3. The minimum Rust version is now 1.99.1, as Agave 4.5 requires.
-- Transaction and message types in the public API, such as `VersionedTransaction`, `Transaction`, `VersionedMessage`, `AddressLookupTableAccount`, and `TransactionError`, now come from `solana-transaction` 6.0.0, `solana-message` 6.0.0, and `solana-transaction-error` 4.1.0, the versions Agave 4.5 uses. `solana-sdk` 5.0.0 still re-exports the older 5.x crates, so code that passes these types to the SDK must import them from those crates directly rather than through `solana_sdk::transaction` or `solana_sdk::message`.
+- **Breaking: the SDK moves to the Agave 4.5.0 crates.** `solana-client`, `solana-rpc-client-api`, `solana-account-decoder`, and `solana-transaction-status-client-types` are pinned to `=4.5.0`, with `solana-sdk` 5.0.0, `solana-stake-interface` 5.1.1, and `wincode` 0.6.3. Agave 4.5 uses `solana-transaction` 6.0.0, `solana-message` 6.0.0, and `solana-transaction-error` 4.1.0, while `solana-sdk` 5.0.0 still re-exports older versions of them, so the SDK's public transaction and message types now come from those crates directly. The minimum Rust version is now 1.99.1, as Agave 4.5 requires.
 
 ## [5.0.0] - 2026-12-01
 
