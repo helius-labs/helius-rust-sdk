@@ -1,9 +1,9 @@
 use reqwest::{Error as ReqwestError, StatusCode};
 use serde_json::Error as SerdeJsonError;
 use solana_client::client_error::ClientError;
-use solana_sdk::{
-    message::CompileError, sanitize::SanitizeError, signature::SignerError, transaction::TransactionError,
-};
+use solana_message::CompileError;
+use solana_sdk::{sanitize::SanitizeError, signature::SignerError};
+use solana_transaction_error::TransactionError;
 use thiserror::Error;
 
 /// Represents all possible errors returned by the `Helius` client

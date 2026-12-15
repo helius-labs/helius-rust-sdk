@@ -7,13 +7,13 @@ use crate::{
 
 use bincode;
 use once_cell::sync::Lazy;
+use solana_account::Account;
 use solana_account_decoder::UiAccountEncoding;
 use solana_client::{
     rpc_config::{RpcAccountInfoConfig, RpcProgramAccountsConfig},
     rpc_filter::{Memcmp, MemcmpEncodedBytes, RpcFilterType},
 };
 use solana_commitment_config::CommitmentConfig;
-use solana_sdk::account::Account;
 use solana_sdk::hash::Hash;
 use solana_sdk::{
     bs58,
@@ -21,12 +21,12 @@ use solana_sdk::{
     native_token::LAMPORTS_PER_SOL,
     pubkey::Pubkey,
     signer::{keypair::Keypair, Signer},
-    transaction::Transaction,
 };
 use solana_stake_interface::{
     instruction as stake_instruction,
     state::{Authorized, StakeStateV2},
 };
+use solana_transaction::Transaction;
 
 pub static HELIUS_VALIDATOR_PUBKEY: Lazy<Pubkey> =
     Lazy::new(|| Pubkey::from_str("he1iusunGwqrNtafDtLdhsUQDFvo13z9sUa36PauBtk").expect("Invalid Pubkey"));

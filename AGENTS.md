@@ -3,9 +3,9 @@
 Machine-readable guide for AI agents using the Helius Rust SDK to build on Solana.
 
 - Crate: `helius` (crates.io)
-- Version: 5.x (uses solana-sdk 4.x, solana-client 4.3.0)
+- Version: 5.x (uses solana-sdk 5.x, solana-client 4.5.0)
 - Runtime: Async (tokio 1.x)
-- Rust: 1.97.1+
+- Rust: 1.99.1+
 - License: MIT
 
 ## Getting an API Key
@@ -19,7 +19,7 @@ Get an API key from https://dashboard.helius.dev, or sign up programmatically vi
 [dependencies]
 helius = "5.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-solana-sdk = "4"
+solana-sdk = "5"
 ```
 
 ```rust

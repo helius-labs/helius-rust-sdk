@@ -48,7 +48,7 @@ async fn main() {
         seed.copy_from_slice(&keypair_bytes[..32]);
 
         // For testing purposes. In a production setting, you'd actually create or pass in an existing ATL
-        let address_lut: Vec<solana_sdk::message::AddressLookupTableAccount> = vec![];
+        let address_lut: Vec<solana_message::AddressLookupTableAccount> = vec![];
 
         // Configure the smart transaction
         let config: CreateSmartTransactionSeedConfig = CreateSmartTransactionSeedConfig {
