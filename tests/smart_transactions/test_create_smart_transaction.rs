@@ -2,8 +2,8 @@ use helius::optimized_transaction::MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES;
 use helius::types::{
     CreateSmartTransactionConfig, CreateSmartTransactionSeedConfig, SmartTransaction, TransactionVersion,
 };
+use solana_message::VersionedMessage;
 use solana_sdk::{
-    message::VersionedMessage,
     pubkey::Pubkey,
     signature::{keypair_from_seed, Keypair, Signer},
 };

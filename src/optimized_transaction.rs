@@ -23,19 +23,19 @@ use solana_client::{
 };
 use solana_commitment_config::{CommitmentConfig, CommitmentLevel};
 use solana_compute_budget_interface::ComputeBudgetInstruction;
+use solana_message::{v0, v1, AddressLookupTableAccount, VersionedMessage};
 use solana_sdk::signature::keypair_from_seed;
 use solana_sdk::{
     bs58::encode,
     hash::Hash,
     instruction::Instruction,
-    message::AddressLookupTableAccount,
-    message::{v0, v1, VersionedMessage},
     pubkey::Pubkey,
     signature::{Signature, Signer},
     signer::keypair::Keypair,
-    transaction::{Transaction, TransactionError, VersionedTransaction},
 };
 use solana_system_interface::instruction as system_instruction;
+use solana_transaction::{versioned::VersionedTransaction, Transaction};
+use solana_transaction_error::TransactionError;
 use solana_transaction_status_client_types::TransactionConfirmationStatus;
 use std::time::{Duration, Instant};
 use tokio::time::sleep;
@@ -149,7 +149,7 @@ const MAX_PLAUSIBLE_TIP_FLOOR_SOL: f64 = 1.0;
 /// ~1,232-byte packet limit to 4,096 bytes. The larger size is reachable **only** through the
 /// v1 format. Aliased to the canonical `solana_message::v1::MAX_TRANSACTION_SIZE` so it tracks the
 /// crate definition.
-pub const MAX_TRANSACTION_V1_SIZE: usize = solana_sdk::message::v1::MAX_TRANSACTION_SIZE;
+pub const MAX_TRANSACTION_V1_SIZE: usize = solana_message::v1::MAX_TRANSACTION_SIZE;
 
 /// Default loaded-accounts data-size limit (64 MiB), matching Agave's
 /// `MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES`.
@@ -198,7 +198,7 @@ fn resolve_loaded_accounts_data_size_limit(limit: Option<u32>) -> Result<u32> {
     Ok(limit)
 }
 
-/// Builds a v1 [`TransactionConfig`](solana_sdk::message::v1::TransactionConfig) from the given
+/// Builds a v1 [`TransactionConfig`](solana_message::v1::TransactionConfig) from the given
 /// priority fee, compute-unit limit, and loaded-accounts data-size limit.
 ///
 /// Both budget fields are always set, because the runtime reads an unset one as `0`
@@ -2211,14 +2211,15 @@ mod tests {
     }
     use crate::error::HeliusError;
     use reqwest::StatusCode;
+    use solana_message::{v0, VersionedMessage};
     use solana_sdk::{
         hash::Hash,
         instruction::{AccountMeta, Instruction, InstructionError},
-        message::{v0, VersionedMessage},
         pubkey::Pubkey,
         signature::{Keypair, Signer},
-        transaction::{Transaction, TransactionError, VersionedTransaction},
     };
+    use solana_transaction::{versioned::VersionedTransaction, Transaction};
+    use solana_transaction_error::TransactionError;
     use std::sync::Arc;
 
     #[test]

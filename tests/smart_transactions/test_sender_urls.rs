@@ -6,9 +6,9 @@ use solana_sdk::{
     hash::Hash,
     pubkey::Pubkey,
     signature::{Keypair, Signer},
-    transaction::Transaction,
 };
 use solana_system_interface::instruction as system_instruction;
+use solana_transaction::Transaction;
 use std::sync::Arc;
 
 #[test]

@@ -44,7 +44,7 @@ use futures_util::{
     sink::SinkExt,
     stream::{BoxStream, StreamExt},
 };
-use solana_sdk::transaction::VersionedTransaction;
+use solana_transaction::versioned::VersionedTransaction;
 use tokio::{
     sync::{mpsc, oneshot},
     task::JoinHandle,
@@ -360,7 +360,7 @@ impl futures_util::Stream for PreconfStream {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use solana_sdk::message::{Message as LegacyMessage, VersionedMessage};
+    use solana_message::{Message as LegacyMessage, VersionedMessage};
     use solana_sdk::signature::{Keypair, Signer};
     use solana_system_interface::instruction as system_instruction;
 
@@ -473,7 +473,8 @@ mod tests {
 
     /// Legacy, v0, and v1 transactions with the same payer, instruction, and blockhash
     fn wire_transactions() -> Vec<VersionedTransaction> {
-        use solana_sdk::{hash::Hash, message::v0, pubkey::Pubkey};
+        use solana_message::v0;
+        use solana_sdk::{hash::Hash, pubkey::Pubkey};
 
         let payer = Keypair::new_from_array([7; 32]);
         let instruction = system_instruction::transfer(&payer.pubkey(), &Pubkey::new_from_array([9; 32]), 1);
