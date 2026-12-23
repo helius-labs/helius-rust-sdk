@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Changed
 - **Breaking: the SDK moves to the Agave 4.5.0 crates.** `solana-client`, `solana-rpc-client-api`, `solana-account-decoder`, and `solana-transaction-status-client-types` are pinned to `=4.5.0`, with `solana-sdk` 5.0.0, `solana-stake-interface` 5.1.1, and `wincode` 0.6.3. Agave 4.5 uses `solana-transaction` 6.0.0, `solana-message` 6.0.0, and `solana-transaction-error` 4.1.0, while `solana-sdk` 5.0.0 still re-exports older versions of them, so the SDK's public transaction and message types now come from those crates directly. The minimum Rust version is now 1.99.1, as Agave 4.5 requires.
 
+### Fixed
+- **Unsigned transactions can be simulated.** `create_smart_transaction_without_signers` simulated a v0 draft with no signatures. So did `get_compute_units` and `get_compute_units_thread_safe` without signers for `TransactionVersion::Auto`. Nodes can't decode such a draft, so those calls always failed with `failed to deserialize transaction`. The draft now carries a placeholder for each required signature. So does the versioned transaction that `create_smart_transaction_without_signers` returns, so `VersionedTransaction::try_partial_sign` can sign it.
+
 ## [5.0.0] - 2026-12-01
 
 A major version because Sender moves to the mainnet gateway and three other changes alter public types or error variants. See [`MIGRATION.md`](MIGRATION.md#4x--50) for before-and-after code.
