@@ -1316,6 +1316,12 @@ impl Helius {
             })
             .await??;
 
+        if let Some(err) = &result.value.err {
+            return Err(HeliusError::InvalidInput(format!(
+                "Transaction simulation failed: {err:?}"
+            )));
+        }
+
         Ok(result.value.units_consumed)
     }
 
