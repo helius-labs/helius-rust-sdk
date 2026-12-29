@@ -17,7 +17,6 @@ async fn test_edit_webhook_success() {
         transaction_types: vec![TransactionType::Any],
         account_addresses: vec!["9Jt8mC9HXvh2g5s3PbTsNU71RS9MXUbhEMEmLTixYirb".to_string()],
         webhook_type: WebhookType::Enhanced,
-        auth_header: None,
         webhook_id: "0e8250a1-ceec-4757-ad69".to_string(),
         wallet: "9Jt8mC9HXvh2g5s3PbTsNU71RS9MXUbhEMEmLTixYirb".to_string(),
         project: "Mockito".to_string(),

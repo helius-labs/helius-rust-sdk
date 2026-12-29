@@ -51,6 +51,12 @@ use solana_transaction::{versioned::VersionedTransaction, Transaction};
 use solana_transaction_error::TransactionError;
 ```
 
+### Webhook auth header
+
+`Webhook` no longer has an `auth_header` field, because API responses never include the secret.
+Store it yourself when you set it. To keep the saved header when editing a webhook, set
+`auth_header: None` in `EditWebhookRequest`.
+
 ---
 
 ## 4.x → 5.0
