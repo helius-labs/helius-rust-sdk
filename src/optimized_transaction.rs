@@ -728,22 +728,13 @@ impl Helius {
             }
         };
 
-        // Create a VersionedTransaction (signed or unsigned). Unsigned v1 needs placeholder
-        // signatures so its wincode wire format is well-formed for simulation.
+        // Create a VersionedTransaction (signed or unsigned). An unsigned one carries placeholder
+        // signatures so its wire format is well-formed for simulation.
         let transaction: VersionedTransaction = if let Some(signers) = signers {
             VersionedTransaction::try_new(versioned_message, signers)
                 .map_err(|e| HeliusError::InvalidInput(format!("Signing error: {:?}", e)))?
         } else {
-            let signatures: Vec<Signature> = match version {
-                TransactionVersion::V1 => {
-                    vec![Signature::default(); versioned_message.header().num_required_signatures as usize]
-                }
-                TransactionVersion::Auto => vec![],
-            };
-            VersionedTransaction {
-                signatures,
-                message: versioned_message,
-            }
+            VersionedTransaction::new_unsigned(versioned_message)
         };
 
         // Simulate the transaction
@@ -1297,16 +1288,7 @@ impl Helius {
             VersionedTransaction::try_new(versioned_message, keypairs)
                 .map_err(|e| HeliusError::InvalidInput(format!("Signing error: {:?}", e)))?
         } else {
-            let signatures: Vec<Signature> = match version {
-                TransactionVersion::V1 => {
-                    vec![Signature::default(); versioned_message.header().num_required_signatures as usize]
-                }
-                TransactionVersion::Auto => vec![],
-            };
-            VersionedTransaction {
-                signatures,
-                message: versioned_message,
-            }
+            VersionedTransaction::new_unsigned(versioned_message)
         };
 
         let sig_verify: bool = keypairs.is_some();
@@ -1707,10 +1689,7 @@ impl Helius {
                 v0::Message::try_compile(&payer_pubkey, &final_instructions, lookup_tables, recent_blockhash)?;
             let versioned_message: VersionedMessage = VersionedMessage::V0(v0_message);
 
-            let versioned_transaction: VersionedTransaction = VersionedTransaction {
-                signatures: vec![],
-                message: versioned_message,
-            };
+            let versioned_transaction: VersionedTransaction = VersionedTransaction::new_unsigned(versioned_message);
 
             Ok((
                 SmartTransaction::Versioned(versioned_transaction),

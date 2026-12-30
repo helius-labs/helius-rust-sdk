@@ -2,19 +2,20 @@ use helius::optimized_transaction::MAX_LOADED_ACCOUNTS_DATA_SIZE_BYTES;
 use helius::types::{
     CreateSmartTransactionConfig, CreateSmartTransactionSeedConfig, SmartTransaction, TransactionVersion,
 };
-use solana_message::VersionedMessage;
+use solana_message::{AddressLookupTableAccount, VersionedMessage};
 use solana_sdk::{
     pubkey::Pubkey,
     signature::{keypair_from_seed, Keypair, Signer},
 };
 use solana_system_interface::instruction as system_instruction;
+use solana_transaction::versioned::VersionedTransaction;
 use std::sync::Arc;
 
 use solana_commitment_config::CommitmentConfig;
 
 use super::helpers::{
-    mock_latest_blockhash, mock_priority_fee_estimate, mock_simulate_transaction, mock_simulate_transaction_failed,
-    setup_mock, setup_mock_with_commitment,
+    mock_latest_blockhash, mock_priority_fee_estimate, mock_simulate_transaction,
+    mock_simulate_transaction_decoding_draft, mock_simulate_transaction_failed, setup_mock, setup_mock_with_commitment,
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -323,6 +324,73 @@ async fn test_create_smart_transaction_without_signers_rejects_v1() {
 
     let result = helius.create_smart_transaction_without_signers(&config).await;
     assert!(result.is_err(), "the unsigned path must reject v1, got {result:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_create_smart_transaction_without_signers_can_be_signed_later() {
+    let lookup_table = AddressLookupTableAccount {
+        key: Pubkey::new_unique(),
+        addresses: vec![Pubkey::new_unique()],
+    };
+
+    for lookup_tables in [None, Some(vec![lookup_table])] {
+        let (mut server, helius) = setup_mock().await;
+        mock_latest_blockhash(&mut server);
+        mock_priority_fee_estimate(&mut server);
+        mock_simulate_transaction_decoding_draft(&mut server);
+
+        let fee_payer = Keypair::new();
+        let config = CreateSmartTransactionConfig {
+            instructions: vec![system_instruction::transfer(
+                &fee_payer.pubkey(),
+                &Pubkey::new_unique(),
+                1000,
+            )],
+            fee_payer: Some(Arc::new(fee_payer.insecure_clone())),
+            lookup_tables,
+            ..Default::default()
+        };
+
+        let (transaction, _) = helius
+            .create_smart_transaction_without_signers(&config)
+            .await
+            .expect("the unsigned path should build a transaction");
+        let mut transaction: VersionedTransaction = match transaction {
+            SmartTransaction::Legacy(tx) => tx.into(),
+            SmartTransaction::Versioned(tx) => tx,
+        };
+        assert!(!transaction.is_signed());
+
+        let blockhash = *transaction.message.recent_blockhash();
+        transaction
+            .try_partial_sign(&[&fee_payer], blockhash)
+            .expect("the fee payer should be able to sign");
+        assert!(transaction.is_signed());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_get_compute_units_without_signers() {
+    let (mut server, helius) = setup_mock().await;
+    mock_latest_blockhash(&mut server);
+    mock_simulate_transaction_decoding_draft(&mut server);
+
+    let payer = Pubkey::new_unique();
+    let instructions = vec![system_instruction::transfer(&payer, &Pubkey::new_unique(), 1000)];
+
+    for version in [TransactionVersion::Auto, TransactionVersion::V1] {
+        let units = helius
+            .get_compute_units(instructions.clone(), payer, vec![], None, version)
+            .await
+            .expect("an unsigned draft should simulate");
+        assert_eq!(units, Some(50_000));
+
+        let units = helius
+            .get_compute_units_thread_safe(instructions.clone(), payer, vec![], None, version)
+            .await
+            .expect("an unsigned draft should simulate");
+        assert_eq!(units, Some(50_000));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
