@@ -1651,7 +1651,8 @@ pub struct Webhook {
     /// Transaction types to filter for (only for enhanced webhooks; raw webhooks ignore this)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub transaction_types: Vec<TransactionType>,
-    /// The Solana addresses to monitor for transactions
+    /// The Solana addresses to monitor for transactions. Always empty from `get_all_webhooks`, because the API leaves
+    /// them out of the list. Use `get_webhook_by_id` to read them
     pub account_addresses: Vec<String>,
     /// The webhook type (`Enhanced`, `EnhancedDevnet`, `Raw`, `RawDevnet`, `Discord`, `DiscordDevnet`)
     pub webhook_type: WebhookType,
