@@ -1,3 +1,4 @@
+use crate::config::validate_wallet_path_id;
 use crate::error::Result;
 use crate::types::{
     BalanceAtQuery, BalanceAtResponse, BalancesResponse, BatchIdentityRequest, BatchIdentityResult, FundingSource,
@@ -60,6 +61,7 @@ impl Helius {
     /// }
     /// ```
     pub async fn get_wallet_identity(&self, wallet: &str) -> Result<Identity> {
+        let wallet = validate_wallet_path_id(wallet, "wallet")?;
         let api_key = self.config.require_api_key("wallet identity")?;
         let base_url = self.get_wallet_api_base_url();
         let url: String = format!("{}v1/wallet/{}/identity?api-key={}", base_url, wallet, api_key.as_str());
@@ -178,6 +180,7 @@ impl Helius {
         show_native: Option<bool>,
         show_nfts: Option<bool>,
     ) -> Result<BalancesResponse> {
+        let wallet = validate_wallet_path_id(wallet, "wallet")?;
         let api_key = self.config.require_api_key("wallet balances")?;
         let base_url = self.get_wallet_api_base_url();
         let mut url: String = format!("{}v1/wallet/{}/balances?api-key={}", base_url, wallet, api_key.as_str());
@@ -267,6 +270,7 @@ impl Helius {
         transaction_type: Option<String>,
         token_accounts: Option<String>,
     ) -> Result<HistoryResponse> {
+        let wallet = validate_wallet_path_id(wallet, "wallet")?;
         let api_key = self.config.require_api_key("wallet history")?;
         let base_url = self.get_wallet_api_base_url();
         let mut url: String = format!("{}v1/wallet/{}/history?api-key={}", base_url, wallet, api_key.as_str());
@@ -344,6 +348,7 @@ impl Helius {
         limit: Option<u32>,
         cursor: Option<&str>,
     ) -> Result<TransfersResponse> {
+        let wallet = validate_wallet_path_id(wallet, "wallet")?;
         let api_key = self.config.require_api_key("wallet transfers")?;
         let base_url = self.get_wallet_api_base_url();
         let mut url: String = format!(
@@ -406,6 +411,7 @@ impl Helius {
     /// }
     /// ```
     pub async fn get_wallet_funding_source(&self, wallet: &str) -> Result<FundingSource> {
+        let wallet = validate_wallet_path_id(wallet, "wallet")?;
         let api_key = self.config.require_api_key("wallet funding source")?;
         let base_url = self.get_wallet_api_base_url();
         let url: String = format!(
@@ -471,6 +477,7 @@ impl Helius {
         mint: &str,
         query: BalanceAtQuery,
     ) -> Result<BalanceAtResponse> {
+        let wallet = validate_wallet_path_id(wallet, "wallet")?;
         let api_key = self.config.require_api_key("wallet balance at")?;
         let base_url = self.get_wallet_api_base_url();
         let url: String = format!(

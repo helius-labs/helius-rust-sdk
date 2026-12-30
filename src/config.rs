@@ -47,8 +47,8 @@ pub(crate) fn validate_rebate_address(address: &str) -> Result<&str> {
     }
 }
 
-/// Checks that a URL path segment identifier (`project_id`, `webhook_id`) is non-empty and
-/// contains only ASCII alphanumerics, `-`, or `_` (rejecting whitespace padding, dot segments,
+/// Checks that a URL path segment identifier (`project_id`, `webhook_id`, `address`) is non-empty
+/// and contains only ASCII alphanumerics, `-`, or `_` (rejecting whitespace padding, dot segments,
 /// and raw or percent-encoded path/query separators).
 pub(crate) fn validate_path_id<'a>(id: &'a str, field: &str) -> Result<&'a str> {
     if !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
@@ -56,6 +56,32 @@ pub(crate) fn validate_path_id<'a>(id: &'a str, field: &str) -> Result<&'a str> 
     } else {
         Err(HeliusError::InvalidInput(format!(
             "Invalid {field} {id:?}: expected a non-empty ASCII alphanumeric, '-', or '_' identifier"
+        )))
+    }
+}
+
+/// Checks that a wallet URL path segment identifier (`wallet`) is a base58 address or domain name
+/// (e.g. `toly.sol`, `café.sol`, `🍕.sol`): one or more non-empty `.`-separated labels containing
+/// ASCII alphanumerics, `-`, `_`, or non-ASCII characters that are neither whitespace nor control
+/// characters (rejecting empty inputs, leading/trailing/consecutive dots, whitespace, control
+/// characters, and raw or percent-encoded path/query separators).
+pub(crate) fn validate_wallet_path_id<'a>(id: &'a str, field: &str) -> Result<&'a str> {
+    if !id.is_empty()
+        && id.split('.').all(|label| {
+            !label.is_empty()
+                && label.chars().all(|c| {
+                    if c.is_ascii() {
+                        c.is_ascii_alphanumeric() || c == '-' || c == '_'
+                    } else {
+                        !c.is_whitespace() && !c.is_control()
+                    }
+                })
+        })
+    {
+        Ok(id)
+    } else {
+        Err(HeliusError::InvalidInput(format!(
+            "Invalid {field} {id:?}: expected a non-empty wallet address or domain identifier"
         )))
     }
 }

@@ -582,3 +582,62 @@ async fn test_parse_transactions_raw_returns_body() {
     assert_eq!(decoded[0].transaction_type, TransactionType::Transfer);
     assert_eq!(decoded[0].source, Source::SystemProgram);
 }
+
+#[tokio::test]
+async fn test_parsed_transaction_history_rejects_empty_or_invalid_address() {
+    let server: Server = Server::new_with_opts_async(mockito::ServerOpts::default()).await;
+    let url: String = format!("{}/", server.url());
+    let helius: Helius = create_test_helius(&url);
+
+    for invalid_address in [
+        "",
+        "   ",
+        " 2k5AXX4guW9XwRQ1AKCpAuUqgWDpQpwFfpVFh3hnm2Ha ",
+        "a\tb",
+        ".",
+        "..",
+        "%2e",
+        "%2e%2e",
+        "addr%2Fslash",
+        "addr/with/slash",
+        "addr?query=1",
+        "addr#frag",
+        "addr\\backslash",
+    ] {
+        let typed_res = helius
+            .parsed_transaction_history(ParsedTransactionHistoryRequest {
+                address: invalid_address.to_string(),
+                before: None,
+                until: None,
+                commitment: None,
+                source: None,
+                transaction_type: None,
+                limit: None,
+            })
+            .await;
+        assert!(
+            matches!(typed_res, Err(HeliusError::InvalidInput(ref text)) if text.contains("address")),
+            "Expected InvalidInput for parsed_transaction_history({:?}), got: {:?}",
+            invalid_address,
+            typed_res
+        );
+
+        let raw_res = helius
+            .parsed_transaction_history_raw(ParsedTransactionHistoryRequest {
+                address: invalid_address.to_string(),
+                before: None,
+                until: None,
+                commitment: None,
+                source: None,
+                transaction_type: None,
+                limit: None,
+            })
+            .await;
+        assert!(
+            matches!(raw_res, Err(HeliusError::InvalidInput(ref text)) if text.contains("address")),
+            "Expected InvalidInput for parsed_transaction_history_raw({:?}), got: {:?}",
+            invalid_address,
+            raw_res
+        );
+    }
+}
