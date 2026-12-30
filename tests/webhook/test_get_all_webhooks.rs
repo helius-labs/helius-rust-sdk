@@ -17,7 +17,6 @@ async fn test_get_all_webhooks_success() {
         transaction_types: vec![TransactionType::Any],
         account_addresses: vec![],
         webhook_type: WebhookType::Enhanced,
-        auth_header: None,
         webhook_id: "0e8250a1-ceec-4757-ad69".to_string(),
         ..Default::default()
     }];

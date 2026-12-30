@@ -1655,9 +1655,6 @@ pub struct Webhook {
     pub account_addresses: Vec<String>,
     /// The webhook type (`Enhanced`, `EnhancedDevnet`, `Raw`, `RawDevnet`, `Discord`, `DiscordDevnet`)
     pub webhook_type: WebhookType,
-    /// An optional authorization header value sent with each webhook request
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub auth_header: Option<String>,
     /// Filter by transaction status (`All`, `Success`, `Failed`)
     #[serde(default)]
     pub txn_status: TransactionStatus,
@@ -1691,7 +1688,8 @@ pub struct CreateWebhookRequest {
     pub account_addresses: Vec<String>,
     /// The webhook type (`Enhanced`, `EnhancedDevnet`, `Raw`, `RawDevnet`, `Discord`, `DiscordDevnet`)
     pub webhook_type: WebhookType,
-    /// An optional authorization header value sent with each webhook request
+    /// Secret sent in the `Authorization` header of each webhook delivery. Responses never include it, so store it
+    /// yourself
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auth_header: Option<String>,
     /// Filter by transaction status (`All`, `Success`, `Failed`)
@@ -1722,7 +1720,8 @@ pub struct CreateCollectionWebhookRequest {
     pub account_addresses: Vec<String>,
     /// The webhook type (`Enhanced`, `EnhancedDevnet`, `Raw`, `RawDevnet`, `Discord`, `DiscordDevnet`)
     pub webhook_type: WebhookType,
-    /// An optional authorization header value sent with each webhook request
+    /// Secret sent in the `Authorization` header of each webhook delivery. Responses never include it, so store it
+    /// yourself
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auth_header: Option<String>,
     /// Filter by transaction status (`All`, `Success`, `Failed`)
@@ -1753,7 +1752,8 @@ pub struct EditWebhookRequest {
     pub account_addresses: Vec<String>,
     /// The webhook type (`Enhanced`, `EnhancedDevnet`, `Raw`, `RawDevnet`, `Discord`, `DiscordDevnet`)
     pub webhook_type: WebhookType,
-    /// An optional authorization header value sent with each webhook request
+    /// Secret sent in the `Authorization` header of each webhook delivery. Responses never include it, so store it
+    /// yourself. `None` keeps the saved value
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auth_header: Option<String>,
     /// Filter by transaction status (`All`, `Success`, `Failed`)
