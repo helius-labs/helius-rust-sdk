@@ -1653,7 +1653,6 @@ pub struct Webhook {
     pub transaction_types: Vec<TransactionType>,
     /// The Solana addresses to monitor for transactions. Always empty from `get_all_webhooks`, because the API leaves
     /// them out of the list. Use `get_webhook_by_id` to read them
-    #[serde(default)]
     pub account_addresses: Vec<String>,
     /// The webhook type (`Enhanced`, `EnhancedDevnet`, `Raw`, `RawDevnet`, `Discord`, `DiscordDevnet`)
     pub webhook_type: WebhookType,

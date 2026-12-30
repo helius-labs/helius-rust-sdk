@@ -4,6 +4,7 @@ use crate::types::{CreateWebhookRequest, EditWebhookRequest, ToggleWebhookReques
 use crate::Helius;
 
 use reqwest::{Method, Url};
+use serde_json::{json, Value};
 
 impl Helius {
     /// Creates a webhook given account addresses
@@ -138,7 +139,19 @@ impl Helius {
         let url: String = format!("{}v0/webhooks?api-key={}", self.config.endpoints.api, api_key.as_str());
         let parsed_url: Url = Url::parse(&url)?;
 
-        self.rpc_client.handler.send(Method::GET, parsed_url, None::<&()>).await
+        let mut webhooks: Vec<Value> = self
+            .rpc_client
+            .handler
+            .send(Method::GET, parsed_url, None::<&()>)
+            .await?;
+
+        // Only the list may leave the addresses out. `Webhook` itself requires them, so that appending or removing
+        // addresses fails on an incomplete webhook instead of overwriting its saved addresses
+        for webhook in webhooks.iter_mut().filter_map(Value::as_object_mut) {
+            webhook.entry("accountAddresses").or_insert_with(|| json!([]));
+        }
+
+        Ok(serde_json::from_value(Value::Array(webhooks))?)
     }
 
     /// Toggles a webhook on or off without deleting it
