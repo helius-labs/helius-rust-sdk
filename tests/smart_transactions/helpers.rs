@@ -5,9 +5,11 @@ use helius::config::Config;
 use helius::rpc_client::RpcClient;
 use helius::types::*;
 
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use mockito::Server;
 use reqwest::Client;
 use solana_commitment_config::CommitmentConfig;
+use solana_transaction::versioned::VersionedTransaction;
 
 /// Creates a mockito server and a Helius client wired to it.
 /// Both the Helius HTTP handler and the Solana RPC client point at the mockito server.
@@ -94,6 +96,28 @@ pub fn mock_simulate_transaction(server: &mut Server, units_consumed: u64) {
             r#"{{"jsonrpc":"2.0","result":{{"context":{{"slot":1}},"value":{{"err":null,"logs":[],"accounts":null,"unitsConsumed":{},"returnData":null}}}},"id":1}}"#,
             units_consumed
         ))
+        .create();
+}
+
+/// Mocks `simulateTransaction` like a node: a draft that does not decode, or lacks a signature slot
+/// for a required signer, is an RPC error.
+pub fn mock_simulate_transaction_decoding_draft(server: &mut Server) {
+    server
+        .mock("POST", mockito::Matcher::Any)
+        .match_body(mockito::Matcher::Regex("simulateTransaction".to_string()))
+        .with_status(200)
+        .with_header("Content-Type", "application/json")
+        .with_body_from_request(|request| {
+            let body: serde_json::Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+            let draft = STANDARD.decode(body["params"][0].as_str().unwrap()).unwrap();
+            let decodes = wincode::deserialize::<VersionedTransaction>(&draft).is_ok_and(|tx| tx.sanitize().is_ok());
+
+            if decodes {
+                br#"{"jsonrpc":"2.0","result":{"context":{"slot":1},"value":{"err":null,"logs":[],"accounts":null,"unitsConsumed":50000,"returnData":null}},"id":1}"#.to_vec()
+            } else {
+                br#"{"jsonrpc":"2.0","error":{"code":-32602,"message":"failed to deserialize transaction"},"id":1}"#.to_vec()
+            }
+        })
         .create();
 }
 
