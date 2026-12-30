@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Breaking: the SDK moves to the Agave 4.5.0 crates.** `solana-client`, `solana-rpc-client-api`, `solana-account-decoder`, and `solana-transaction-status-client-types` are pinned to `=4.5.0`, with `solana-sdk` 5.0.0, `solana-stake-interface` 5.1.1, and `wincode` 0.6.3. Agave 4.5 uses `solana-transaction` 6.0.0, `solana-message` 6.0.0, and `solana-transaction-error` 4.1.0, while `solana-sdk` 5.0.0 still re-exports older versions of them, so the SDK's public transaction and message types now come from those crates directly. The minimum Rust version is now 1.99.1, as Agave 4.5 requires.
 - **Breaking: `Webhook` no longer has `auth_header`.** The header is a secret, and API responses never include it. You can still set it with `CreateWebhookRequest`, `CreateCollectionWebhookRequest` and `EditWebhookRequest`. `append_addresses_to_webhook` and `remove_addresses_from_webhook` keep the saved header.
 
+### Fixed
+- **`get_all_webhooks` no longer fails.** The API leaves `accountAddresses` out of the list, so the call failed with ``missing field `accountAddresses` `` for any project with a webhook. `Webhook::account_addresses` is now empty there. Use `get_webhook_by_id` to read the addresses.
+
 ## [5.0.0] - 2026-12-01
 
 A major version because Sender moves to the mainnet gateway and three other changes alter public types or error variants. See [`MIGRATION.md`](MIGRATION.md#4x--50) for before-and-after code.

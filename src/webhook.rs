@@ -128,7 +128,8 @@ impl Helius {
 
     /// Retrieves all Helius webhooks programmatically
     ///
-    /// Due to response size limitations, we will truncate addresses returned to 100 per config
+    /// The API leaves addresses out of the list, so `account_addresses` is always empty. Use `get_webhook_by_id` to read
+    /// a webhook's addresses
     ///
     /// # Returns
     /// A `Result` containing a vector of `Webhook` representing all configured webhooks for a given account

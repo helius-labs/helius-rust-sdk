@@ -1,7 +1,7 @@
 use helius::config::Config;
 use helius::error::Result;
 use helius::rpc_client::RpcClient;
-use helius::types::{ApiKey, Cluster, HeliusEndpoints, TransactionType, Webhook, WebhookType};
+use helius::types::{ApiKey, Cluster, HeliusEndpoints, Webhook};
 use helius::Helius;
 use mockito::Server;
 use reqwest::Client;
@@ -12,20 +12,22 @@ async fn test_get_all_webhooks_success() {
     let mut server: Server = Server::new_with_opts_async(mockito::ServerOpts::default()).await;
     let url: String = format!("{}/", server.url());
 
-    let mock_response: Vec<Webhook> = vec![Webhook {
-        webhook_url: "https://webhook.site/0e8250a1-ceec-4757-ad69-cc6473085bfc".to_string(),
-        transaction_types: vec![TransactionType::Any],
-        account_addresses: vec![],
-        webhook_type: WebhookType::Enhanced,
-        webhook_id: "0e8250a1-ceec-4757-ad69".to_string(),
-        ..Default::default()
-    }];
+    // The API leaves `accountAddresses` out of the list
+    let mock_response = r#"[{
+        "webhookID": "0e8250a1-ceec-4757-ad69",
+        "project": "test-project",
+        "wallet": "test-project",
+        "webhookURL": "https://webhook.site/0e8250a1-ceec-4757-ad69-cc6473085bfc",
+        "transactionTypes": ["ANY"],
+        "webhookType": "enhanced",
+        "active": true
+    }]"#;
 
     server
         .mock("GET", "/v0/webhooks?api-key=fake_api_key")
         .with_status(200)
         .with_header("Content-Type", "application/json")
-        .with_body(serde_json::to_string(&mock_response).unwrap())
+        .with_body(mock_response)
         .create();
 
     let config: Arc<Config> = Arc::new(Config {
@@ -58,7 +60,8 @@ async fn test_get_all_webhooks_success() {
     assert_eq!(
         webhook_response[0].webhook_url,
         "https://webhook.site/0e8250a1-ceec-4757-ad69-cc6473085bfc"
-    )
+    );
+    assert!(webhook_response[0].account_addresses.is_empty());
 }
 
 #[tokio::test]
