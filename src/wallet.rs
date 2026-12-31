@@ -1,3 +1,4 @@
+use crate::config::validate_wallet_path_id;
 use crate::error::Result;
 use crate::types::{
     BalanceAtQuery, BalanceAtResponse, BalancesResponse, BatchIdentityRequest, BatchIdentityResult, FundingSource,
@@ -26,13 +27,15 @@ impl Helius {
         }
     }
 
-    /// Retrieves identity information for a known wallet address
+    /// Retrieves identity information for a wallet address or SNS/ANS domain.
     ///
-    /// Returns identity information such as name, type, category, and tags for known
-    /// wallet addresses like exchanges, protocols, etc.
+    /// Returns the name, type, category, and tags for a known wallet. Only identity
+    /// lookups resolve domains. Other wallet methods require a Solana address.
     ///
     /// # Arguments
-    /// * `wallet` - The Solana wallet address (base58 encoded) to lookup
+    /// * `wallet` - A base58 Solana address or, on mainnet, an ASCII SNS/ANS domain
+    ///   such as `toly.sol` or `miester.bonk`. The Wallet API currently rejects domains
+    ///   containing non-ASCII characters.
     ///
     /// # Returns
     /// A `Result` wrapping an `Identity` if the wallet has known identity information
@@ -40,8 +43,8 @@ impl Helius {
     /// # Errors
     /// Returns a `HeliusError` if:
     /// - The API key is missing
-    /// - The wallet address is invalid
-    /// - No identity information is available (404)
+    /// - The wallet address or domain is invalid, or domain resolution is unavailable on this network
+    /// - The domain cannot be resolved or no identity information is available (404)
     /// - The API request fails
     ///
     /// # Example
@@ -60,6 +63,7 @@ impl Helius {
     /// }
     /// ```
     pub async fn get_wallet_identity(&self, wallet: &str) -> Result<Identity> {
+        let wallet = validate_wallet_path_id(wallet, "wallet")?;
         let api_key = self.config.require_api_key("wallet identity")?;
         let base_url = self.get_wallet_api_base_url();
         let url: String = format!("{}v1/wallet/{}/identity?api-key={}", base_url, wallet, api_key.as_str());
@@ -73,7 +77,8 @@ impl Helius {
     /// Performs a batch lookup of identity information for up to 100 wallet addresses or domains.
     ///
     /// # Arguments
-    /// * `addresses` - A slice of Solana wallet addresses or SNS/ANS domains (1-100)
+    /// * `addresses` - A slice of 1-100 Solana addresses or ASCII SNS/ANS domains.
+    ///   Domain resolution is available only on mainnet.
     ///
     /// # Returns
     /// A `Result` wrapping resolved or unresolved identity entries, in request order.
@@ -178,6 +183,7 @@ impl Helius {
         show_native: Option<bool>,
         show_nfts: Option<bool>,
     ) -> Result<BalancesResponse> {
+        let wallet = validate_wallet_path_id(wallet, "wallet")?;
         let api_key = self.config.require_api_key("wallet balances")?;
         let base_url = self.get_wallet_api_base_url();
         let mut url: String = format!("{}v1/wallet/{}/balances?api-key={}", base_url, wallet, api_key.as_str());
@@ -267,6 +273,7 @@ impl Helius {
         transaction_type: Option<String>,
         token_accounts: Option<String>,
     ) -> Result<HistoryResponse> {
+        let wallet = validate_wallet_path_id(wallet, "wallet")?;
         let api_key = self.config.require_api_key("wallet history")?;
         let base_url = self.get_wallet_api_base_url();
         let mut url: String = format!("{}v1/wallet/{}/history?api-key={}", base_url, wallet, api_key.as_str());
@@ -344,6 +351,7 @@ impl Helius {
         limit: Option<u32>,
         cursor: Option<&str>,
     ) -> Result<TransfersResponse> {
+        let wallet = validate_wallet_path_id(wallet, "wallet")?;
         let api_key = self.config.require_api_key("wallet transfers")?;
         let base_url = self.get_wallet_api_base_url();
         let mut url: String = format!(
@@ -406,6 +414,7 @@ impl Helius {
     /// }
     /// ```
     pub async fn get_wallet_funding_source(&self, wallet: &str) -> Result<FundingSource> {
+        let wallet = validate_wallet_path_id(wallet, "wallet")?;
         let api_key = self.config.require_api_key("wallet funding source")?;
         let base_url = self.get_wallet_api_base_url();
         let url: String = format!(
@@ -471,6 +480,7 @@ impl Helius {
         mint: &str,
         query: BalanceAtQuery,
     ) -> Result<BalanceAtResponse> {
+        let wallet = validate_wallet_path_id(wallet, "wallet")?;
         let api_key = self.config.require_api_key("wallet balance at")?;
         let base_url = self.get_wallet_api_base_url();
         let url: String = format!(

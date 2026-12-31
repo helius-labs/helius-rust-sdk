@@ -1,3 +1,4 @@
+use crate::config::validate_path_id;
 use crate::error::Result;
 use crate::types::{EnhancedTransaction, ParseTransactionsRequest, ParsedTransactionHistoryRequest};
 use crate::Helius;
@@ -159,11 +160,12 @@ impl Helius {
 
     /// Builds the `GET /v0/addresses/{address}/transactions` URL shared by the typed and raw history methods
     fn parsed_transaction_history_url(&self, request: &ParsedTransactionHistoryRequest) -> Result<Url> {
+        let address = validate_path_id(&request.address, "address")?;
         let api_key = self.config.require_api_key("enhanced transaction history")?;
         let mut url: String = format!(
             "{}v0/addresses/{}/transactions?api-key={}",
             self.config.endpoints.api,
-            request.address,
+            address,
             api_key.as_str()
         );
 
