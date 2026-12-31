@@ -60,11 +60,11 @@ pub(crate) fn validate_path_id<'a>(id: &'a str, field: &str) -> Result<&'a str> 
     }
 }
 
-/// Checks that a wallet URL path segment identifier (`wallet`) is a base58 address or domain name
-/// (e.g. `toly.sol`, `café.sol`, `🍕.sol`): one or more non-empty `.`-separated labels containing
-/// ASCII alphanumerics, `-`, `_`, or non-ASCII characters that are neither whitespace nor control
-/// characters (rejecting empty inputs, leading/trailing/consecutive dots, whitespace, control
-/// characters, and raw or percent-encoded path/query separators).
+/// Checks that `wallet` can be used as a single URL path segment. The URL parser
+/// percent-encodes non-ASCII characters. Each endpoint decides which identifiers it accepts.
+///
+/// Only identity lookups support domains. Balances, history, transfers, funding source,
+/// and balance-at require a Solana address.
 pub(crate) fn validate_wallet_path_id<'a>(id: &'a str, field: &str) -> Result<&'a str> {
     if !id.is_empty()
         && id.split('.').all(|label| {

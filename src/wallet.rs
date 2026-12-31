@@ -27,13 +27,15 @@ impl Helius {
         }
     }
 
-    /// Retrieves identity information for a known wallet address
+    /// Retrieves identity information for a wallet address or SNS/ANS domain.
     ///
-    /// Returns identity information such as name, type, category, and tags for known
-    /// wallet addresses like exchanges, protocols, etc.
+    /// Returns the name, type, category, and tags for a known wallet. Only identity
+    /// lookups resolve domains. Other wallet methods require a Solana address.
     ///
     /// # Arguments
-    /// * `wallet` - The Solana wallet address (base58 encoded) to lookup
+    /// * `wallet` - A base58 Solana address or, on mainnet, an ASCII SNS/ANS domain
+    ///   such as `toly.sol` or `miester.bonk`. The Wallet API currently rejects domains
+    ///   containing non-ASCII characters.
     ///
     /// # Returns
     /// A `Result` wrapping an `Identity` if the wallet has known identity information
@@ -41,8 +43,8 @@ impl Helius {
     /// # Errors
     /// Returns a `HeliusError` if:
     /// - The API key is missing
-    /// - The wallet address is invalid
-    /// - No identity information is available (404)
+    /// - The wallet address or domain is invalid, or domain resolution is unavailable on this network
+    /// - The domain cannot be resolved or no identity information is available (404)
     /// - The API request fails
     ///
     /// # Example
@@ -75,7 +77,8 @@ impl Helius {
     /// Performs a batch lookup of identity information for up to 100 wallet addresses or domains.
     ///
     /// # Arguments
-    /// * `addresses` - A slice of Solana wallet addresses or SNS/ANS domains (1-100)
+    /// * `addresses` - A slice of 1-100 Solana addresses or ASCII SNS/ANS domains.
+    ///   Domain resolution is available only on mainnet.
     ///
     /// # Returns
     /// A `Result` wrapping resolved or unresolved identity entries, in request order.

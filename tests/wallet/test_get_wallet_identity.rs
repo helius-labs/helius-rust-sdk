@@ -222,6 +222,8 @@ async fn test_get_wallet_identity_accepts_domain_name() {
         .with_body(serde_json::to_string(&mock_response).unwrap())
         .create();
 
+    // These Unicode fixtures exercise URL encoding. The live Wallet API currently
+    // accepts only ASCII domains for identity lookups.
     let cafe_mock = server
         .mock("GET", "/v1/wallet/caf%C3%A9.sol/identity?api-key=fake_api_key")
         .with_status(200)
