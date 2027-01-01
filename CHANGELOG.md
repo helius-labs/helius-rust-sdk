@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 - **`get_all_webhooks` no longer fails.** The API leaves `accountAddresses` out of the list, so the call failed with ``missing field `accountAddresses` `` for any project with a webhook. `Webhook::account_addresses` is now empty there. Use `get_webhook_by_id` to read the addresses.
+- **`get_withdrawable_amount` no longer returns `0` for a stake that was staked and unstaked in the current epoch.** That stake never became effective, so the stake program lets the owner withdraw it right away. Stake that was already active still returns `0` until its deactivation epoch has passed.
 - **Unsigned transactions can be simulated.** `create_smart_transaction_without_signers` simulated a v0 draft with no signatures. So did `get_compute_units` and `get_compute_units_thread_safe` without signers for `TransactionVersion::Auto`. Nodes can't decode such a draft, so those calls always failed with `failed to deserialize transaction`. The draft now carries a placeholder for each required signature. So does the versioned transaction that `create_smart_transaction_without_signers` returns, so `VersionedTransaction::try_partial_sign` can sign it.
 
 ## [5.0.0] - 2026-12-01
