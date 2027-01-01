@@ -22,6 +22,7 @@ mod rpc {
     mod test_get_program_accounts_v2;
     mod test_get_signatures_for_asset;
     mod test_get_token_accounts;
+    mod test_get_token_accounts_by_owner_v2;
     mod test_get_transactions_for_address;
     mod test_get_transfers_by_address;
     mod test_post_rpc_request_raw;

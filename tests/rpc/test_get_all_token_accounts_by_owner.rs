@@ -18,26 +18,20 @@ fn page_body(pagination_key: Option<&str>) -> String {
         "jsonrpc": "2.0",
         "id": "1",
         "result": {
-            "context": { "slot": 1 },
-            "value": {
-                "accounts": [
-                    {
-                        "pubkey": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
-                        "account": {
-                            "lamports": 2039280,
-                            "owner": TOKEN_PROGRAM,
-                            "data": ["base64encodeddata", "base64"],
-                            "executable": false,
-                            "rentEpoch": 361,
-                            "space": 165
-                        }
+            "value": [
+                {
+                    "pubkey": "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin",
+                    "account": {
+                        "lamports": 2039280,
+                        "owner": TOKEN_PROGRAM,
+                        "data": ["base64encodeddata", "base64"],
+                        "executable": false,
+                        "rentEpoch": 361,
+                        "space": 165
                     }
-                ],
-                "paginationKey": pagination_key,
-                "count": 1
-            },
-            "paginationKey": pagination_key,
-            "totalResults": 1
+                }
+            ],
+            "paginationKey": pagination_key
         }
     });
     serde_json::to_string(&response).unwrap()
@@ -96,6 +90,49 @@ async fn test_get_all_token_accounts_terminates_on_null_cursor() {
         .expect("auto-pagination should terminate and return Ok");
 
     assert_eq!(accounts.len(), 1, "a single terminal page should yield one account");
+}
+
+/// The cursor returned with one page is sent in the request for the next one.
+#[tokio::test]
+async fn test_get_all_token_accounts_follows_cursor() {
+    let mut server: Server = Server::new_with_opts_async(mockito::ServerOpts::default()).await;
+    let url: String = server.url();
+
+    let first_page = server
+        .mock("POST", "/?api-key=fake_api_key")
+        .match_body(Matcher::PartialJson(
+            json!({ "params": [OWNER, {}, { "limit": 10000 }] }),
+        ))
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(page_body(Some("cursor-1")))
+        .expect(1)
+        .create();
+    let second_page = server
+        .mock("POST", "/?api-key=fake_api_key")
+        .match_body(Matcher::PartialJson(
+            json!({ "params": [OWNER, {}, { "paginationKey": "cursor-1" }] }),
+        ))
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(page_body(None))
+        .expect(1)
+        .create();
+
+    let helius = mock_helius(&url);
+    let accounts = helius
+        .rpc()
+        .get_all_token_accounts_by_owner(
+            OWNER.to_string(),
+            program_filter(),
+            GetTokenAccountsByOwnerV2Config::default(),
+        )
+        .await
+        .expect("auto-pagination should fetch both pages");
+
+    assert_eq!(accounts.len(), 2);
+    first_page.assert();
+    second_page.assert();
 }
 
 /// A non-advancing cursor (same key every page) must not loop forever; the guard stops it after
