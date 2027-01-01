@@ -2420,9 +2420,13 @@ pub struct TokenAccountRecord {
 ///
 /// Contains a page of token accounts, an optional RPC context, and pagination
 /// metadata. When `pagination_key` is `None`, all results have been returned.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+///
+/// By default, the API returns `value` as the array of accounts, with `paginationKey` next to
+/// it. With `withContext: true`, it adds `context` and moves both under `value`. This struct
+/// handles both shapes via a custom deserializer, and sets `pagination_key` here and in `value`.
+#[derive(Debug, Clone, Serialize, Default)]
 pub struct GetTokenAccountsByOwnerV2Response {
-    /// RPC context metadata (slot, API version)
+    /// RPC context metadata (slot, API version). Present when `withContext` is `true`
     pub context: Option<RpcContext>,
     /// The token accounts and inner pagination data
     pub value: GetTokenAccountsByOwnerV2Value,
@@ -2432,6 +2436,52 @@ pub struct GetTokenAccountsByOwnerV2Response {
     /// Total number of matching token accounts across all pages
     #[serde(rename = "totalResults")]
     pub total_results: Option<u64>,
+}
+
+impl<'de> Deserialize<'de> for GetTokenAccountsByOwnerV2Response {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct RawResponse {
+            context: Option<RpcContext>,
+            value: Value,
+            pagination_key: Option<String>,
+            total_results: Option<u64>,
+        }
+
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct RawPage {
+            accounts: Vec<TokenAccountRecord>,
+            pagination_key: Option<String>,
+        }
+
+        let raw = RawResponse::deserialize(deserializer)?;
+        let page: RawPage = if raw.value.is_array() {
+            // Direct shape (withContext: false or omitted)
+            RawPage {
+                accounts: serde_json::from_value(raw.value).map_err(serde::de::Error::custom)?,
+                pagination_key: None,
+            }
+        } else {
+            serde_json::from_value(raw.value).map_err(serde::de::Error::custom)?
+        };
+        let pagination_key: Option<String> = page.pagination_key.or(raw.pagination_key);
+
+        Ok(Self {
+            context: raw.context,
+            value: GetTokenAccountsByOwnerV2Value {
+                count: page.accounts.len() as u64,
+                accounts: page.accounts,
+                pagination_key: pagination_key.clone(),
+            },
+            pagination_key,
+            total_results: raw.total_results,
+        })
+    }
 }
 
 /// Inner value of the `getTokenAccountsByOwnerV2` response.
