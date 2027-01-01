@@ -24,7 +24,7 @@ use solana_sdk::{
 };
 use solana_stake_interface::{
     instruction as stake_instruction,
-    state::{Authorized, StakeStateV2},
+    state::{Authorized, Delegation, StakeStateV2},
 };
 use solana_transaction::Transaction;
 
@@ -316,7 +316,9 @@ impl Helius {
     /// Determine how many lamports are withdrawable from a stake account
     ///
     /// This checks whether the stake account is fully deactivated and cooled down,
-    /// and subtracts the rent-exempt minimum unless explicitly included.
+    /// and subtracts the rent-exempt minimum unless explicitly included. A stake
+    /// deactivated in the same epoch it was delegated has nothing to cool down, so it
+    /// is withdrawable right away.
     ///
     /// # Arguments
     ///
@@ -346,8 +348,8 @@ impl Helius {
         let state: StakeStateV2 = bincode::deserialize(&account.data)
             .map_err(|_| HeliusError::InvalidInput("Failed to parse stake account".into()))?;
 
-        let deactivation_epoch: Option<u64> = match state {
-            StakeStateV2::Stake(_, stake, _) => Some(stake.delegation.deactivation_epoch),
+        let delegation: Option<Delegation> = match state {
+            StakeStateV2::Stake(_, stake, _) => Some(stake.delegation),
             // Initialized but never delegated: nothing is active or cooling down, so the stake
             // program lets the withdraw authority take the whole balance
             StakeStateV2::Initialized(_) => None,
@@ -358,14 +360,19 @@ impl Helius {
             }
         };
 
-        if let Some(deactivation_epoch) = deactivation_epoch {
+        if let Some(delegation) = delegation {
             let current_epoch = self.run_blocking_rpc(|client| client.get_epoch_info()).await??.epoch;
 
-            // A stake deactivated in epoch N is only withdrawable once epoch N has fully passed
+            // A stake activated and deactivated in the same epoch never becomes effective, so the
+            // stake program lets the owner withdraw it without waiting for the epoch to end.
+            let unstaked_before_effective: bool =
+                delegation.activation_epoch == current_epoch && delegation.deactivation_epoch == current_epoch;
+
+            // Any other stake deactivated in epoch N is only withdrawable once epoch N has fully passed
             // (i.e. current_epoch > deactivation_epoch). During the deactivation epoch itself it is
             // still cooling down, so `>=` is required here. Active stakes use a sentinel
             // deactivation_epoch of u64::MAX and are likewise reported as not withdrawable.
-            if deactivation_epoch >= current_epoch {
+            if delegation.deactivation_epoch >= current_epoch && !unstaked_before_effective {
                 return Ok(0); // Still active or cooling down
             }
         }
