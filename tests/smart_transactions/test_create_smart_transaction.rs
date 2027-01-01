@@ -14,8 +14,9 @@ use std::sync::Arc;
 use solana_commitment_config::CommitmentConfig;
 
 use super::helpers::{
-    mock_latest_blockhash, mock_priority_fee_estimate, mock_simulate_transaction,
-    mock_simulate_transaction_decoding_draft, mock_simulate_transaction_failed, setup_mock, setup_mock_with_commitment,
+    mock_latest_blockhash, mock_priority_fee_estimate, mock_priority_fee_estimate_decoding_draft,
+    mock_simulate_transaction, mock_simulate_transaction_decoding_draft, mock_simulate_transaction_failed, setup_mock,
+    setup_mock_with_commitment,
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -688,4 +689,91 @@ async fn test_thread_safe_compute_units_are_simulated_at_the_client_commitment()
     assert_eq!(units, Some(50_000), "the estimate should come from the confirmed bank");
     confirmed.assert();
     finalized.assert();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_smart_transaction_preflight_draft_has_placeholder_signatures() {
+    let lookup_table = AddressLookupTableAccount {
+        key: Pubkey::new_unique(),
+        addresses: vec![Pubkey::new_unique()],
+    };
+
+    for lookup_tables in [None, Some(vec![]), Some(vec![lookup_table])] {
+        // 1. create_smart_transaction
+        {
+            let (mut server, helius) = setup_mock().await;
+            mock_latest_blockhash(&mut server);
+            mock_priority_fee_estimate_decoding_draft(&mut server);
+            mock_simulate_transaction(&mut server, 50_000);
+
+            let payer = Keypair::new();
+            let payer_signer: Arc<dyn Signer> = Arc::new(payer.insecure_clone());
+            let config = CreateSmartTransactionConfig {
+                instructions: vec![system_instruction::transfer(
+                    &payer.pubkey(),
+                    &Pubkey::new_unique(),
+                    1000,
+                )],
+                signers: vec![payer_signer],
+                lookup_tables: lookup_tables.clone(),
+                ..Default::default()
+            };
+
+            helius
+                .create_smart_transaction(&config)
+                .await
+                .expect("create_smart_transaction preflight draft should deserialize and sanitize");
+        }
+
+        // 2. create_smart_transaction_with_seeds
+        {
+            let (mut server, helius) = setup_mock().await;
+            mock_latest_blockhash(&mut server);
+            mock_priority_fee_estimate_decoding_draft(&mut server);
+            mock_simulate_transaction(&mut server, 50_000);
+
+            let payer_seed = [42u8; 32];
+            let payer = keypair_from_seed(&payer_seed).unwrap();
+            let config = CreateSmartTransactionSeedConfig {
+                instructions: vec![system_instruction::transfer(
+                    &payer.pubkey(),
+                    &Pubkey::new_unique(),
+                    1000,
+                )],
+                signer_seeds: vec![payer_seed],
+                lookup_tables: lookup_tables.clone(),
+                ..Default::default()
+            };
+
+            helius
+                .create_smart_transaction_with_seeds(&config)
+                .await
+                .expect("create_smart_transaction_with_seeds preflight draft should deserialize and sanitize");
+        }
+
+        // 3. create_smart_transaction_without_signers
+        {
+            let (mut server, helius) = setup_mock().await;
+            mock_latest_blockhash(&mut server);
+            mock_priority_fee_estimate_decoding_draft(&mut server);
+            mock_simulate_transaction_decoding_draft(&mut server);
+
+            let fee_payer = Keypair::new();
+            let config = CreateSmartTransactionConfig {
+                instructions: vec![system_instruction::transfer(
+                    &fee_payer.pubkey(),
+                    &Pubkey::new_unique(),
+                    1000,
+                )],
+                fee_payer: Some(Arc::new(fee_payer.insecure_clone())),
+                lookup_tables: lookup_tables.clone(),
+                ..Default::default()
+            };
+
+            helius
+                .create_smart_transaction_without_signers(&config)
+                .await
+                .expect("create_smart_transaction_without_signers preflight draft should deserialize and sanitize");
+        }
+    }
 }

@@ -634,12 +634,11 @@ impl Helius {
         recent_blockhash: Hash,
     ) -> Result<Vec<u8>> {
         if let Some(luts) = lookup_tables {
-            // Versioned v0 with LUT compression
+            // Versioned v0 with LUT compression; placeholder signatures match the legacy branch
+            // below so wire-format deserialization and sanitization succeed.
             let v0_message: v0::Message = v0::Message::try_compile(payer, instructions, luts, recent_blockhash)?;
-            let versioned_tx: VersionedTransaction = VersionedTransaction {
-                signatures: vec![],
-                message: VersionedMessage::V0(v0_message),
-            };
+            let versioned_tx: VersionedTransaction =
+                VersionedTransaction::new_unsigned(VersionedMessage::V0(v0_message));
             serialize(&versioned_tx).map_err(|e: Box<ErrorKind>| crate::error::HeliusError::InvalidInput(e.to_string()))
         } else {
             // Legacy unsigned, but include the recent blockhash to mirror final layout
@@ -2264,6 +2263,78 @@ mod tests {
         let decoded: VersionedTransaction = wincode::deserialize(&bytes)
             .expect("v1 transaction should deserialize via wincode (validator-compatible wire format)");
         assert_eq!(decoded, tx, "v1 transaction did not round-trip through wincode");
+    }
+
+    #[test]
+    fn test_build_unsigned_preflight_tx_carries_placeholder_signatures() {
+        use super::{AddressLookupTableAccount, Helius, Signature};
+
+        let payer = Pubkey::new_unique();
+        let extra_signer = Pubkey::new_unique();
+        let recipient = Pubkey::new_unique();
+        let blockhash = Hash::new_unique();
+        let lut = AddressLookupTableAccount {
+            key: Pubkey::new_unique(),
+            addresses: vec![recipient],
+        };
+
+        let single_signer_ix = solana_system_interface::instruction::transfer(&payer, &recipient, 1_000);
+        let multi_signer_ix = Instruction {
+            program_id: Pubkey::new_unique(),
+            accounts: vec![AccountMeta::new(extra_signer, true)],
+            data: vec![],
+        };
+
+        let cases = [
+            (
+                "legacy single signer",
+                std::slice::from_ref(&single_signer_ix),
+                None,
+                1usize,
+            ),
+            (
+                "v0 with lookup table",
+                std::slice::from_ref(&single_signer_ix),
+                Some(std::slice::from_ref(&lut)),
+                1,
+            ),
+            (
+                "v0 with empty lookup tables",
+                std::slice::from_ref(&single_signer_ix),
+                Some(&[][..]),
+                1,
+            ),
+            (
+                "v0 with multiple signers",
+                std::slice::from_ref(&multi_signer_ix),
+                Some(std::slice::from_ref(&lut)),
+                2,
+            ),
+            (
+                "v0 with empty instructions",
+                &[][..],
+                Some(std::slice::from_ref(&lut)),
+                1,
+            ),
+        ];
+
+        for (label, instructions, lookup_tables, expected_sigs) in cases {
+            let bytes = Helius::build_unsigned_preflight_tx(&payer, instructions, lookup_tables, blockhash)
+                .unwrap_or_else(|e| panic!("{label}: build failed: {e}"));
+            let tx: VersionedTransaction =
+                wincode::deserialize(&bytes).unwrap_or_else(|e| panic!("{label}: deserialization failed: {e}"));
+            tx.sanitize()
+                .unwrap_or_else(|e| panic!("{label}: sanitize failed: {e}"));
+            assert_eq!(
+                tx.signatures.len(),
+                expected_sigs,
+                "{label}: expected {expected_sigs} placeholder signatures"
+            );
+            assert!(
+                tx.signatures.iter().all(|sig| *sig == Signature::default()),
+                "{label}: placeholder signatures must be default"
+            );
+        }
     }
 
     #[test]

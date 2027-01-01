@@ -85,6 +85,30 @@ pub fn mock_priority_fee_estimate(server: &mut Server) {
         .create();
 }
 
+/// Mocks `getPriorityFeeEstimate` like a node: decodes the base58 preflight transaction and
+/// rejects a draft that fails deserialization or lacks a signature slot for any required signer.
+pub fn mock_priority_fee_estimate_decoding_draft(server: &mut Server) {
+    server
+        .mock("POST", mockito::Matcher::Any)
+        .match_body(mockito::Matcher::Regex("getPriorityFeeEstimate".to_string()))
+        .with_status(200)
+        .with_header("Content-Type", "application/json")
+        .with_body_from_request(|request| {
+            let body: serde_json::Value = serde_json::from_slice(request.body().unwrap()).unwrap();
+            let draft_b58 = body["params"][0]["transaction"].as_str().unwrap();
+            let draft = solana_sdk::bs58::decode(draft_b58).into_vec().unwrap();
+            let decodes = wincode::deserialize::<VersionedTransaction>(&draft).is_ok_and(|tx| tx.sanitize().is_ok());
+
+            if decodes {
+                br#"{"jsonrpc":"2.0","result":{"priorityFeeEstimate":1000.0},"id":"1"}"#.to_vec()
+            } else {
+                br#"{"jsonrpc":"2.0","error":{"code":-32602,"message":"failed to deserialize transaction"},"id":"1"}"#
+                    .to_vec()
+            }
+        })
+        .create();
+}
+
 /// Mocks `simulateTransaction` to return a successful result with compute units consumed.
 pub fn mock_simulate_transaction(server: &mut Server, units_consumed: u64) {
     server
