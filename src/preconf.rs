@@ -71,6 +71,7 @@ pub const PRECONF_WEBSOCKET_URL: &str = "wss://beta.helius-rpc.com/?api-key=";
 const JSONRPC_VERSION: &str = "2.0";
 const SUBSCRIBE_METHOD: &str = "preconfSubscribe";
 const UNSUBSCRIBE_METHOD: &str = "preconfUnsubscribe";
+const SUBSCRIBE_REQUEST_ID: u64 = 1;
 
 /// The wire schema version this client understands. Frames carrying any other
 /// version in byte 0 are rejected (dropped) rather than misparsed.
@@ -186,6 +187,23 @@ pub struct PreconfClient {
 
 type RequestMsg = (String, oneshot::Sender<Result<()>>);
 
+async fn send_unsubscribe<S>(ws_sink: &mut S, request_id: u64, method: &str, subscription_id: u64) -> Result<()>
+where
+    S: futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
+{
+    let req = serde_json::json!({
+        "jsonrpc": JSONRPC_VERSION,
+        "id": request_id,
+        "method": method,
+        "params": [subscription_id],
+    })
+    .to_string();
+    ws_sink
+        .send(Message::Text(req.into()))
+        .await
+        .map_err(HeliusError::Tungstenite)
+}
+
 impl PreconfClient {
     /// Constructs the Pre Confirmations WebSocket URL with the API key appended.
     ///
@@ -209,7 +227,7 @@ impl PreconfClient {
         // Send the subscribe request immediately.
         let subscribe_req = serde_json::json!({
             "jsonrpc": JSONRPC_VERSION,
-            "id": 1,
+            "id": SUBSCRIBE_REQUEST_ID,
             "method": SUBSCRIBE_METHOD,
         })
         .to_string();
@@ -223,6 +241,11 @@ impl PreconfClient {
         let (shutdown_sender, mut shutdown_receiver) = oneshot::channel::<()>();
 
         let ws: JoinHandle<Result<()>> = tokio::spawn(async move {
+            let mut next_request_id: u64 = SUBSCRIBE_REQUEST_ID + 1;
+            let mut subscription_id: Option<u64> = None;
+            let mut subscribe_failed = false;
+            let mut pending_unsubscribe: Option<RequestMsg> = None;
+
             loop {
                 tokio::select! {
                     biased;
@@ -238,17 +261,16 @@ impl PreconfClient {
                     }
 
                     Some((method, ack)) = request_receiver.recv() => {
-                        let req = serde_json::json!({
-                            "jsonrpc": JSONRPC_VERSION,
-                            "id": 1,
-                            "method": method,
-                        })
-                        .to_string();
-                        let res = ws_sink
-                            .send(Message::Text(req.into()))
-                            .await
-                            .map_err(HeliusError::Tungstenite);
-                        let _ = ack.send(res.map(|_| ()));
+                        if let Some(sub_id) = subscription_id {
+                            let req_id = next_request_id;
+                            next_request_id += 1;
+                            let res = send_unsubscribe(&mut ws_sink, req_id, &method, sub_id).await;
+                            let _ = ack.send(res);
+                        } else if subscribe_failed {
+                            let _ = ack.send(Ok(()));
+                        } else {
+                            pending_unsubscribe = Some((method, ack));
+                        }
                     }
 
                     msg = ws_read.next() => {
@@ -271,8 +293,38 @@ impl PreconfClient {
                             Some(Ok(Message::Ping(payload))) => {
                                 let _ = ws_sink.send(Message::Pong(payload)).await;
                             }
-                            // Text frames are JSON-RPC sub/unsub acks; ignore.
-                            Some(Ok(Message::Text(_))) => {}
+                            Some(Ok(Message::Text(text))) => {
+                                if subscription_id.is_none() && !subscribe_failed {
+                                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
+                                        let id = val.get("id").and_then(serde_json::Value::as_u64);
+                                        if id == Some(SUBSCRIBE_REQUEST_ID) {
+                                            if let Some(sub_id) = val.get("result").and_then(serde_json::Value::as_u64)
+                                            {
+                                                subscription_id = Some(sub_id);
+                                                if let Some((method, ack)) = pending_unsubscribe.take() {
+                                                    let req_id = next_request_id;
+                                                    next_request_id += 1;
+                                                    let res =
+                                                        send_unsubscribe(&mut ws_sink, req_id, &method, sub_id).await;
+                                                    let _ = ack.send(res);
+                                                }
+                                            } else {
+                                                subscribe_failed = true;
+                                                if let Some((_, ack)) = pending_unsubscribe.take() {
+                                                    let _ = ack.send(Ok(()));
+                                                }
+                                            }
+                                        } else if id.is_none()
+                                            && val.get("error").is_some_and(|err| !err.is_null())
+                                        {
+                                            subscribe_failed = true;
+                                            if let Some((_, ack)) = pending_unsubscribe.take() {
+                                                let _ = ack.send(Ok(()));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Some(Ok(Message::Close(_))) | None => break,
                             Some(Ok(_)) => {}
                             Some(Err(e)) => return Err(HeliusError::Tungstenite(e)),
@@ -582,6 +634,202 @@ mod tests {
                 wincode::serialize(&transaction).unwrap()
             );
         }
+        client.shutdown().await.unwrap();
+        timeout(Duration::from_secs(2), server).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn unsubscribe_sends_subscription_id_from_subscribe_ack() {
+        use tokio::{
+            net::TcpListener,
+            time::{timeout, Duration},
+        };
+        use tokio_tungstenite::accept_async;
+
+        let tx = sample_versioned_tx();
+        let frame = wire_frame(&tx);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = accept_async(socket).await.unwrap();
+
+            let subscribe = ws.next().await.unwrap().unwrap();
+            let subscribe: serde_json::Value = serde_json::from_str(subscribe.to_text().unwrap()).unwrap();
+            assert_eq!(subscribe["method"], SUBSCRIBE_METHOD);
+
+            ws.send(Message::Text(
+                serde_json::json!({"jsonrpc": "2.0", "id": subscribe["id"], "result": 24040})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+            ws.send(Message::Binary(frame.into())).await.unwrap();
+
+            let unsub = timeout(Duration::from_secs(2), ws.next())
+                .await
+                .expect("timed out waiting for preconfUnsubscribe")
+                .unwrap()
+                .unwrap();
+            let unsub: serde_json::Value = serde_json::from_str(unsub.to_text().unwrap()).unwrap();
+            assert_eq!(unsub["jsonrpc"], JSONRPC_VERSION);
+            assert_eq!(unsub["method"], UNSUBSCRIBE_METHOD);
+            assert_eq!(unsub["params"], serde_json::json!([24040]));
+            assert_ne!(unsub["id"], subscribe["id"]);
+
+            ws.send(Message::Text(
+                serde_json::json!({"jsonrpc": "2.0", "id": unsub["id"], "result": true})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+            assert!(matches!(ws.next().await, Some(Ok(Message::Close(_)))));
+        });
+
+        let (client, mut stream) = PreconfClient::connect(&format!("ws://{address}")).await.unwrap();
+        // Wait for the first notification so the subscribe ack has been processed.
+        timeout(Duration::from_secs(2), stream.next()).await.unwrap().unwrap();
+
+        timeout(Duration::from_secs(2), stream.unsubscribe()).await.unwrap();
+        client.shutdown().await.unwrap();
+        timeout(Duration::from_secs(2), server).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn unsubscribe_waits_for_inflight_subscribe_ack() {
+        use tokio::{
+            net::TcpListener,
+            time::{sleep, timeout, Duration},
+        };
+        use tokio_tungstenite::accept_async;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = accept_async(socket).await.unwrap();
+
+            let subscribe = ws.next().await.unwrap().unwrap();
+            let subscribe: serde_json::Value = serde_json::from_str(subscribe.to_text().unwrap()).unwrap();
+            assert_eq!(subscribe["method"], SUBSCRIBE_METHOD);
+
+            // Delay the subscribe ack so unsubscribe() is called while the ack is in flight.
+            sleep(Duration::from_millis(50)).await;
+            ws.send(Message::Text(
+                serde_json::json!({"jsonrpc": "2.0", "id": subscribe["id"], "result": 99001})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+
+            let unsub = timeout(Duration::from_secs(2), ws.next())
+                .await
+                .expect("timed out waiting for preconfUnsubscribe")
+                .unwrap()
+                .unwrap();
+            let unsub: serde_json::Value = serde_json::from_str(unsub.to_text().unwrap()).unwrap();
+            assert_eq!(unsub["method"], UNSUBSCRIBE_METHOD);
+            assert_eq!(unsub["params"], serde_json::json!([99001]));
+
+            ws.send(Message::Text(
+                serde_json::json!({"jsonrpc": "2.0", "id": unsub["id"], "result": true})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+            assert!(matches!(ws.next().await, Some(Ok(Message::Close(_)))));
+        });
+
+        let (client, stream) = PreconfClient::connect(&format!("ws://{address}")).await.unwrap();
+        timeout(Duration::from_secs(2), stream.unsubscribe()).await.unwrap();
+        client.shutdown().await.unwrap();
+        timeout(Duration::from_secs(2), server).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn unsubscribe_skips_request_when_subscribe_fails() {
+        use tokio::{
+            net::TcpListener,
+            time::{timeout, Duration},
+        };
+        use tokio_tungstenite::accept_async;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = accept_async(socket).await.unwrap();
+
+            let subscribe = ws.next().await.unwrap().unwrap();
+            let subscribe: serde_json::Value = serde_json::from_str(subscribe.to_text().unwrap()).unwrap();
+            assert_eq!(subscribe["method"], SUBSCRIBE_METHOD);
+
+            ws.send(Message::Text(
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": subscribe["id"],
+                    "error": {"code": -32602, "message": "subscription rejected"}
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+
+            // Client should not send preconfUnsubscribe without an id; next frame is Close.
+            let next = timeout(Duration::from_secs(2), ws.next()).await.unwrap();
+            assert!(matches!(next, Some(Ok(Message::Close(_)))));
+        });
+
+        let (client, stream) = PreconfClient::connect(&format!("ws://{address}")).await.unwrap();
+        timeout(Duration::from_secs(2), stream.unsubscribe()).await.unwrap();
+        client.shutdown().await.unwrap();
+        timeout(Duration::from_secs(2), server).await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn unsubscribe_skips_request_when_subscribe_returns_null_id_error() {
+        use tokio::{
+            net::TcpListener,
+            time::{sleep, timeout, Duration},
+        };
+        use tokio_tungstenite::accept_async;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = accept_async(socket).await.unwrap();
+
+            let subscribe = ws.next().await.unwrap().unwrap();
+            let subscribe: serde_json::Value = serde_json::from_str(subscribe.to_text().unwrap()).unwrap();
+            assert_eq!(subscribe["method"], SUBSCRIBE_METHOD);
+
+            // Delay the error so unsubscribe() is queued in pending_unsubscribe first.
+            sleep(Duration::from_millis(50)).await;
+            ws.send(Message::Text(
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": {"code": -32600, "message": "invalid request"}
+                })
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+
+            // Keep the connection open; client must resolve unsubscribe() and send Close without preconfUnsubscribe.
+            let next = timeout(Duration::from_secs(2), ws.next()).await.unwrap();
+            assert!(matches!(next, Some(Ok(Message::Close(_)))));
+        });
+
+        let (client, stream) = PreconfClient::connect(&format!("ws://{address}")).await.unwrap();
+        timeout(Duration::from_secs(2), stream.unsubscribe()).await.unwrap();
         client.shutdown().await.unwrap();
         timeout(Duration::from_secs(2), server).await.unwrap().unwrap();
     }
