@@ -167,3 +167,74 @@ async fn test_poll_confirmation_reads_again_before_timing_out() {
 
     assert_eq!(result.ok(), Some(Signature::default()));
 }
+
+/// Mocks `getSignatureStatuses` to fail with `status` for the first `failures` reads, then report the
+/// transaction as confirmed.
+fn mock_failed_reads_then_confirmed(server: &mut Server, status: usize, failures: usize) -> mockito::Mock {
+    let failed = server
+        .mock("POST", Matcher::Any)
+        .match_body(Matcher::Regex("getSignatureStatuses".to_string()))
+        .with_status(status)
+        .expect(failures)
+        .create();
+    server
+        .mock("POST", Matcher::Any)
+        .match_body(Matcher::Regex("getSignatureStatuses".to_string()))
+        .with_status(200)
+        .with_header("Content-Type", "application/json")
+        .with_body(
+            r#"{"jsonrpc":"2.0","result":{"context":{"slot":1},"value":[{"slot":1,"confirmations":null,"err":null,"status":{"Ok":null},"confirmationStatus":"confirmed"}]},"id":1}"#,
+        )
+        .create();
+    failed
+}
+
+/// A status read that fails with a 5xx says nothing about the transaction, so the poll reads again.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_poll_confirmation_retries_a_failed_read() {
+    let (mut server, helius) = setup_mock().await;
+    let failed = mock_failed_reads_then_confirmed(&mut server, 503, 2);
+
+    let result = helius.poll_transaction_confirmation(Signature::default()).await;
+
+    assert!(
+        matches!(result, Ok(sig) if sig == Signature::default()),
+        "two failed reads should not end the poll, got {result:?}"
+    );
+    failed.assert();
+}
+
+/// A read that keeps failing still ends at the timeout, with the reason the status is unknown.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_poll_confirmation_returns_the_read_error_at_the_timeout() {
+    let (mut server, helius) = setup_mock().await;
+    let failed = mock_failed_reads_then_confirmed(&mut server, 503, 2);
+
+    // Reads at 0ms and, after one clamped sleep, at 300ms.
+    let started = std::time::Instant::now();
+    let result = helius
+        .poll_transaction_confirmation_with_timeout(Signature::default(), Duration::from_millis(300))
+        .await;
+
+    assert!(
+        matches!(&result, Err(helius::error::HeliusError::ClientError(err)) if err.to_string().contains("503")),
+        "expected the 503, got {result:?}"
+    );
+    assert!(started.elapsed() >= Duration::from_millis(300));
+    failed.assert();
+}
+
+/// A 401 will not go away by reading again, so the poll returns it at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_poll_confirmation_does_not_retry_an_unauthorized_read() {
+    let (mut server, helius) = setup_mock().await;
+    let failed = mock_failed_reads_then_confirmed(&mut server, 401, 1);
+
+    let result = helius.poll_transaction_confirmation(Signature::default()).await;
+
+    assert!(
+        matches!(&result, Err(helius::error::HeliusError::ClientError(err)) if err.to_string().contains("401")),
+        "expected the 401, got {result:?}"
+    );
+    failed.assert();
+}

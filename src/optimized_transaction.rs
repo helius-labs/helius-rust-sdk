@@ -17,6 +17,7 @@ use rand::Rng;
 use reqwest::StatusCode;
 use serde_json::json;
 use solana_client::{
+    client_error::{ClientError, ClientErrorKind},
     rpc_client::{RpcClient as SolanaRpcClient, SerializableTransaction},
     rpc_config::{RpcSendTransactionConfig, RpcSimulateTransactionConfig},
     rpc_response::{Response, RpcSimulateTransactionResult},
@@ -434,7 +435,31 @@ fn with_default_preflight_commitment(config: RpcSendTransactionConfig) -> RpcSen
 }
 
 fn is_retryable_confirmation_error(err: &HeliusError) -> bool {
-    matches!(err, HeliusError::Timeout { .. })
+    match err {
+        HeliusError::Timeout { .. } => true,
+        HeliusError::ClientError(err) => is_transient_rpc_error(err),
+        _ => false,
+    }
+}
+
+/// Whether an RPC read failed for a reason that a later read may not hit: no complete response, a
+/// 5xx, a rate limit or a request timeout.
+///
+/// Such a failure says nothing about a transaction that was already sent. Anything else, such as a
+/// 401 for a bad API key, will not go away by reading again.
+fn is_transient_rpc_error(err: &ClientError) -> bool {
+    match err.kind() {
+        ClientErrorKind::Io(_) => true,
+        ClientErrorKind::Reqwest(err) => match err.status() {
+            Some(status) => {
+                status.is_server_error()
+                    || status == StatusCode::TOO_MANY_REQUESTS
+                    || status == StatusCode::REQUEST_TIMEOUT
+            }
+            None => !err.is_builder(),
+        },
+        _ => false,
+    }
 }
 
 /// URL to fetch current Jito bundle tip floor prices.
@@ -779,7 +804,9 @@ impl Helius {
     /// * `timeout` - How long to keep polling before returning [`HeliusError::Timeout`]
     ///
     /// # Returns
-    /// The confirmed transaction signature or an error if the confirmation times out
+    /// The confirmed transaction signature or an error if the confirmation times out. A status read
+    /// that fails for a transient reason (no response, a 5xx, a rate limit) is retried like a status
+    /// that is not available yet; if the last read before the timeout failed, its error is returned
     pub async fn poll_transaction_confirmation_with_timeout(
         &self,
         txt_sig: Signature,
@@ -795,19 +822,27 @@ impl Helius {
         let start: Instant = Instant::now();
 
         loop {
-            if let Some(sig) = self.confirmed_signature(txt_sig).await? {
-                return Ok(sig);
-            }
+            let read_err: Option<HeliusError> = match self.confirmed_signature(txt_sig).await {
+                Ok(Some(sig)) => return Ok(sig),
+                Ok(None) => None,
+                // The transaction is already out, so a failed read must not end the poll: a caller
+                // told that the send failed may rebuild and resend a transaction that lands.
+                Err(err) if is_retryable_confirmation_error(&err) => {
+                    log::debug!("Status read for {txt_sig} failed, retrying");
+                    Some(err)
+                }
+                Err(err) => return Err(err),
+            };
 
             // Check the deadline after the read, not before it: checking first would give up on
             // the strength of a read taken before the last sleep, missing a transaction that
             // confirmed during it.
             let remaining: Duration = timeout.saturating_sub(start.elapsed());
             if remaining.is_zero() {
-                return Err(HeliusError::Timeout {
+                return Err(read_err.unwrap_or_else(|| HeliusError::Timeout {
                     code: StatusCode::REQUEST_TIMEOUT,
                     text: format!("Transaction {}'s confirmation timed out", txt_sig),
-                });
+                }));
             }
 
             // Either the status is not available yet, or the transaction is still `Processed`.
@@ -818,6 +853,22 @@ impl Helius {
             // than overshooting it by up to one full interval.
             sleep(interval.min(remaining)).await;
             interval = (interval * 2).min(MAX_POLL_INTERVAL);
+        }
+    }
+
+    /// Whether the chain has passed `last_valid_block_height`
+    ///
+    /// `false` if the height could not be read for a transient reason. The callers may already have
+    /// sent the transaction, so they must go on to its status rather than report a failure, and they
+    /// stop at their own deadline
+    async fn blockhash_expired(&self, last_valid_block_height: u64) -> Result<bool> {
+        match self.run_blocking_rpc(|client| client.get_block_height()).await? {
+            Ok(block_height) => Ok(block_height > last_valid_block_height),
+            Err(err) if is_transient_rpc_error(&err) => {
+                log::debug!("Block height read failed, treating the blockhash as still valid");
+                Ok(false)
+            }
+            Err(err) => Err(err.into()),
         }
     }
 
@@ -1139,8 +1190,7 @@ impl Helius {
         // second `while` clause only because it is now an `await`; stopping as soon as either
         // expires is the same behaviour (looping until both elapsed would defeat the timeout).
         while Instant::now().duration_since(start_time) < timeout {
-            let block_height: u64 = self.run_blocking_rpc(|client| client.get_block_height()).await??;
-            if block_height > last_valid_block_height {
+            if self.blockhash_expired(last_valid_block_height).await? {
                 break;
             }
 
@@ -1898,7 +1948,7 @@ impl Helius {
                 return self.recheck_before_giving_up(sig, give_up).await;
             }
 
-            if self.run_blocking_rpc(|client| client.get_block_height()).await?? > last_valid_block_height {
+            if self.blockhash_expired(last_valid_block_height).await? {
                 let give_up: HeliusError = HeliusError::Timeout {
                     code: StatusCode::REQUEST_TIMEOUT,
                     text: format!("{label} {sig} expired (last_valid_block_height={last_valid_block_height})"),
@@ -2201,7 +2251,7 @@ mod tests {
         hash::Hash,
         instruction::{AccountMeta, Instruction, InstructionError},
         pubkey::Pubkey,
-        signature::{Keypair, Signer},
+        signature::{Keypair, Signature, Signer},
     };
     use solana_transaction::{versioned::VersionedTransaction, Transaction};
     use solana_transaction_error::TransactionError;
@@ -2482,6 +2532,57 @@ mod tests {
         assert!(is_retryable_confirmation_error(&timeout));
         assert!(!is_retryable_confirmation_error(&tx_error));
         assert!(!is_retryable_confirmation_error(&invalid_input));
+    }
+
+    /// A transaction sent through Sender is already out while it is polled, so a 503 on its block
+    /// height or status read must not be reported as a failed send.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn failed_reads_do_not_fail_a_transaction_sent_through_sender() {
+        let mut server = mockito::Server::new_async().await;
+        let height = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex("getBlockHeight".to_string()))
+            .with_status(503)
+            .expect_at_least(1)
+            .create_async()
+            .await;
+        let failed_status = server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex("getSignatureStatuses".to_string()))
+            .with_status(503)
+            .expect(1)
+            .create_async()
+            .await;
+        server
+            .mock("POST", "/")
+            .match_body(mockito::Matcher::Regex("getSignatureStatuses".to_string()))
+            .with_status(200)
+            .with_header("Content-Type", "application/json")
+            .with_body(
+                r#"{"jsonrpc":"2.0","result":{"context":{"slot":1},"value":[{"slot":1,"confirmations":null,"err":null,"status":{"Ok":null},"confirmationStatus":"confirmed"}]},"id":1}"#,
+            )
+            .create_async()
+            .await;
+        let helius = crate::HeliusBuilder::new()
+            .with_custom_url(format!("{}/", server.url()))
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+
+        let result = helius
+            .confirm_sender_transaction(
+                Signature::default(),
+                100,
+                std::time::Instant::now(),
+                &crate::types::SenderSendOptions::default(),
+                "Transaction",
+            )
+            .await;
+
+        assert!(matches!(result, Ok(sig) if sig == Signature::default()), "{result:?}");
+        height.assert_async().await;
+        failed_status.assert_async().await;
     }
 
     /// The tip-floor feed is third-party input that turns directly into a signed transfer, so
