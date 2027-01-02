@@ -54,6 +54,7 @@ mod webhook {
 mod smart_transactions {
     mod helpers;
     mod test_create_smart_transaction;
+    mod test_heap_frame;
     mod test_input_validation;
     mod test_poll_confirmation;
     mod test_send_and_confirm;

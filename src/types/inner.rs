@@ -1788,6 +1788,10 @@ pub struct ToggleWebhookRequest {
 /// retry handling.
 pub struct CreateSmartTransactionConfig {
     /// The instructions to include in the transaction
+    ///
+    /// The SDK sets the compute unit price and limit itself, so instructions that set them are refused.
+    /// One `ComputeBudgetInstruction::request_heap_frame` is allowed; on [`TransactionVersion::V1`]
+    /// its size moves to the message header config.
     pub instructions: Vec<Instruction>,
     /// The signers for the transaction (first signer is the fee payer by default)
     pub signers: Vec<Arc<dyn Signer>>,
@@ -1955,6 +1959,9 @@ impl SmartTransactionConfig {
 #[derive(Clone)]
 pub struct CreateSmartTransactionSeedConfig {
     /// The instructions to include in the transaction
+    ///
+    /// At most one `ComputeBudgetInstruction::request_heap_frame` is allowed; on
+    /// [`TransactionVersion::V1`] its size moves to the message header config.
     pub instructions: Vec<Instruction>,
     /// Raw 32-byte seeds for deriving signer keypairs
     pub signer_seeds: Vec<[u8; 32]>,

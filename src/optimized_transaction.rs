@@ -228,6 +228,90 @@ fn build_v1_config(
     config
 }
 
+/// Discriminator of the compute-budget program's `RequestHeapFrame` instruction.
+const REQUEST_HEAP_FRAME_DISCRIMINATOR: u8 = 1;
+
+/// The heap size, in bytes, requested by a `RequestHeapFrame` instruction, or `None` for any other
+/// instruction.
+fn requested_heap_frame(instruction: &Instruction) -> Option<u32> {
+    if instruction.program_id != solana_compute_budget_interface::ID {
+        return None;
+    }
+
+    match instruction.data.split_first() {
+        Some((&REQUEST_HEAP_FRAME_DISCRIMINATOR, size)) => size
+            .first_chunk::<4>()
+            .map(|bytes: &[u8; 4]| u32::from_le_bytes(*bytes)),
+        _ => None,
+    }
+}
+
+/// Finds the heap size the caller's instructions request, if any.
+///
+/// # Errors
+/// [`HeliusError::InvalidInput`] if there is more than one `RequestHeapFrame` instruction, even for
+/// the same size: the runtime refuses such a transaction.
+fn find_heap_frame(instructions: &[Instruction]) -> Result<Option<u32>> {
+    let mut sizes = instructions.iter().filter_map(requested_heap_frame);
+    let size: Option<u32> = sizes.next();
+
+    if sizes.next().is_some() {
+        return Err(HeliusError::InvalidInput(
+            "Duplicate RequestHeapFrame instruction".to_string(),
+        ));
+    }
+
+    Ok(size)
+}
+
+/// Checks the compute-budget instructions a caller passed to a smart-transaction builder.
+///
+/// The SDK sets the compute unit price and limit itself, so those are refused. It never sets a heap
+/// frame, so one `RequestHeapFrame` instruction is allowed.
+fn validate_compute_budget_instructions(instructions: &[Instruction]) -> Result<()> {
+    let has_replaced_instruction: bool = instructions.iter().any(|instruction| {
+        instruction.program_id == solana_compute_budget_interface::ID && requested_heap_frame(instruction).is_none()
+    });
+
+    if has_replaced_instruction {
+        return Err(HeliusError::InvalidInput(
+            "Cannot provide instructions that set the compute unit price and/or limit".to_string(),
+        ));
+    }
+
+    find_heap_frame(instructions).map(|_| ())
+}
+
+/// Compiles a v1 message, moving a `RequestHeapFrame` instruction to the message header config.
+///
+/// Compute-budget instructions are no-ops on v1 (SIMD-0385), so a heap frame left as an instruction
+/// would be dropped without an error.
+fn compile_v1_message(
+    payer: &Pubkey,
+    instructions: &[Instruction],
+    recent_blockhash: Hash,
+    config: v1::TransactionConfig,
+) -> Result<v1::Message> {
+    let compiled = match find_heap_frame(instructions)? {
+        Some(heap_size) => {
+            let instructions: Vec<Instruction> = instructions
+                .iter()
+                .filter(|instruction| requested_heap_frame(instruction).is_none())
+                .cloned()
+                .collect();
+            v1::Message::try_compile_with_config(
+                payer,
+                &instructions,
+                recent_blockhash,
+                config.with_heap_size(heap_size),
+            )
+        }
+        None => v1::Message::try_compile_with_config(payer, instructions, recent_blockhash, config),
+    };
+
+    compiled.map_err(|e| HeliusError::InvalidInput(format!("Failed to compile v1 message: {e}")))
+}
+
 /// Builds and signs a Transaction v1 (SIMD-0385) — the format that unlocks larger transactions
 /// (up to [`MAX_TRANSACTION_V1_SIZE`] bytes, SIMD-0296).
 ///
@@ -236,7 +320,8 @@ fn build_v1_config(
 /// message header config rather than in `ComputeBudget` instructions, and v1 does **not** support
 /// address lookup tables. Pass only the program instructions — do not add `set_compute_unit_limit`
 /// / `set_compute_unit_price` instructions (they are no-ops on v1 that still cost bytes and CUs),
-/// and do not pass ALT-dependent instructions.
+/// and do not pass ALT-dependent instructions. A `request_heap_frame` instruction is the exception:
+/// its size moves to the header config.
 ///
 /// The signed transaction is validated (v1 instruction/address/signature limits) and checked
 /// against the 4,096-byte v1 size cap before returning, so an oversized or malformed transaction
@@ -244,7 +329,8 @@ fn build_v1_config(
 ///
 /// # Arguments
 /// * `payer` - The fee payer's public key
-/// * `instructions` - The program instructions (no compute-budget or ALT instructions)
+/// * `instructions` - The program instructions (no ALT instructions, and no compute-budget
+///   instructions other than one `request_heap_frame`)
 /// * `signers` - All required signers
 /// * `recent_blockhash` - A recent blockhash as the transaction's lifetime specifier
 /// * `priority_fee_lamports` - Optional total priority fee, in lamports
@@ -256,8 +342,8 @@ fn build_v1_config(
 ///
 /// # Errors
 /// Returns [`HeliusError::InvalidInput`] if `compute_unit_limit` or
-/// `loaded_accounts_data_size_limit` is out of range, the
-/// message cannot be compiled, fails v1 validation, or the signed transaction exceeds
+/// `loaded_accounts_data_size_limit` is out of range, `instructions` request more than one heap
+/// frame, the message cannot be compiled, fails v1 validation, or the signed transaction exceeds
 /// [`MAX_TRANSACTION_V1_SIZE`], or [`HeliusError::SignerError`] if signing fails.
 pub fn build_v1_transaction(
     payer: &Pubkey,
@@ -276,8 +362,7 @@ pub fn build_v1_transaction(
         )?),
     );
 
-    let message: v1::Message = v1::Message::try_compile_with_config(payer, instructions, recent_blockhash, config)
-        .map_err(|e| HeliusError::InvalidInput(format!("Failed to compile v1 message: {e}")))?;
+    let message: v1::Message = compile_v1_message(payer, instructions, recent_blockhash, config)?;
 
     // Enforce the v1 instruction/address/signature limits the compiler does not.
     message
@@ -712,9 +797,7 @@ impl Helius {
                         loaded_accounts_data_size_limit,
                     )?),
                 );
-                let message = v1::Message::try_compile_with_config(&payer, &instructions, recent_blockhash, config)
-                    .map_err(|e| HeliusError::InvalidInput(format!("Failed to compile v1 message: {e}")))?;
-                VersionedMessage::V1(message)
+                VersionedMessage::V1(compile_v1_message(&payer, &instructions, recent_blockhash, config)?)
             }
             TransactionVersion::Auto => {
                 let test_instructions: Vec<Instruction> =
@@ -898,17 +981,8 @@ impl Helius {
         let (recent_blockhash, last_valid_block_hash) = self
             .run_blocking_rpc(|client| client.get_latest_blockhash_with_commitment(CommitmentConfig::confirmed()))
             .await??;
-        // Check if any of the instructions provided set the compute unit price and/or limit, and throw an error if `true`
-        let existing_compute_budget_instructions: bool = config.instructions.iter().any(|instruction| {
-            instruction.program_id == ComputeBudgetInstruction::set_compute_unit_limit(0).program_id
-                || instruction.program_id == ComputeBudgetInstruction::set_compute_unit_price(0).program_id
-        });
-
-        if existing_compute_budget_instructions {
-            return Err(HeliusError::InvalidInput(
-                "Cannot provide instructions that set the compute unit price and/or limit".to_string(),
-            ));
-        }
+        // Refuse instructions that set the compute unit price and/or limit: the SDK sets those itself
+        validate_compute_budget_instructions(&config.instructions)?;
 
         // Transaction v1 does not support address lookup tables (SIMD-0385).
         if config.version == TransactionVersion::V1 && config.lookup_tables.is_some() {
@@ -1268,9 +1342,7 @@ impl Helius {
                         loaded_accounts_data_size_limit,
                     )?),
                 );
-                let message = v1::Message::try_compile_with_config(&payer, &instructions, recent_blockhash, config)
-                    .map_err(|e| HeliusError::InvalidInput(format!("Failed to compile v1 message: {e}")))?;
-                VersionedMessage::V1(message)
+                VersionedMessage::V1(compile_v1_message(&payer, &instructions, recent_blockhash, config)?)
             }
             TransactionVersion::Auto => {
                 let test_instructions: Vec<Instruction> =
@@ -1349,6 +1421,8 @@ impl Helius {
                     .map_err(|e| HeliusError::InvalidInput(format!("Failed to create keypair from seed: {e}")))
             })
             .collect::<Result<Vec<Keypair>>>()?;
+
+        find_heap_frame(&create_config.instructions)?;
 
         // Create the fee payer keypair if provided. Otherwise, we default to the first signer
         let fee_payer: Keypair = if let Some(fee_payer_seed) = create_config.fee_payer_seed {
@@ -1600,17 +1674,8 @@ impl Helius {
 
         let mut final_instructions: Vec<Instruction> = vec![];
 
-        // Ensure that no compute budget ixs are included in the input
-        let existing_compute_budget_instructions: bool = config.instructions.iter().any(|instruction| {
-            instruction.program_id == ComputeBudgetInstruction::set_compute_unit_limit(0).program_id
-                || instruction.program_id == ComputeBudgetInstruction::set_compute_unit_price(0).program_id
-        });
-
-        if existing_compute_budget_instructions {
-            return Err(HeliusError::InvalidInput(
-                "Cannot provide instructions that set the compute unit price and/or limit".to_string(),
-            ));
-        }
+        // Refuse instructions that set the compute unit price and/or limit: the SDK sets those itself
+        validate_compute_budget_instructions(&config.instructions)?;
 
         // Transaction v1 is not yet supported on the unsigned (offline-signing) path: a v1
         // transaction serializes its signatures as a fixed-length array sized by the header, so an
