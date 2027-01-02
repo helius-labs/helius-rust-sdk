@@ -460,3 +460,94 @@ async fn test_already_processed_send_reports_the_on_chain_failure_without_resend
     );
     send.assert();
 }
+
+/// Once the transaction is out, a 503 on its status read must not be reported as a failed send: the
+/// transaction can still land, and a caller that rebuilds and resends it would execute it twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_failed_status_read_does_not_fail_a_sent_transaction() {
+    let (mut server, helius) = setup_mock().await;
+    let tx = dummy_transaction();
+    mock_block_height(&mut server, 50);
+
+    let send = server
+        .mock("POST", Matcher::Any)
+        .match_body(Matcher::Regex("sendTransaction".to_string()))
+        .with_status(200)
+        .with_header("Content-Type", "application/json")
+        .with_body(format!(r#"{{"jsonrpc":"2.0","result":"{}","id":1}}"#, tx.signatures[0]))
+        .expect(1)
+        .create();
+    let failed_read = server
+        .mock("POST", Matcher::Any)
+        .match_body(Matcher::Regex("getSignatureStatuses".to_string()))
+        .with_status(503)
+        .expect(1)
+        .create();
+    mock_confirmed_status(&mut server);
+
+    let result = helius
+        .send_and_confirm_transaction(
+            &tx,
+            RpcSendTransactionConfig::default(),
+            100,
+            Some(Duration::from_secs(5)),
+        )
+        .await;
+
+    assert!(
+        matches!(result, Ok(sig) if sig == tx.signatures[0]),
+        "the transaction confirmed on the next read, got {result:?}"
+    );
+    failed_read.assert();
+    send.assert();
+}
+
+/// The same for the block height read between two attempts: the first attempt is already out.
+#[tokio::test(flavor = "multi_thread")]
+async fn test_failed_block_height_read_does_not_fail_a_sent_transaction() {
+    let (mut server, helius) = setup_mock().await;
+    let tx = dummy_transaction();
+
+    // The height is readable once, before the first attempt.
+    server
+        .mock("POST", Matcher::Any)
+        .match_body(Matcher::Regex("getBlockHeight".to_string()))
+        .with_status(200)
+        .with_header("Content-Type", "application/json")
+        .with_body(r#"{"jsonrpc":"2.0","result":50,"id":1}"#)
+        .expect(1)
+        .create();
+    let failed_read = server
+        .mock("POST", Matcher::Any)
+        .match_body(Matcher::Regex("getBlockHeight".to_string()))
+        .with_status(503)
+        .expect(1)
+        .create();
+
+    // The status is not available after the first attempt, so a second one follows.
+    mock_send_already_processed(&mut server).create();
+    server
+        .mock("POST", Matcher::Any)
+        .match_body(Matcher::Regex("getSignatureStatuses".to_string()))
+        .with_status(200)
+        .with_header("Content-Type", "application/json")
+        .with_body(r#"{"jsonrpc":"2.0","result":{"context":{"slot":1},"value":[null]},"id":1}"#)
+        .expect(1)
+        .create();
+    mock_confirmed_status(&mut server);
+
+    let result = helius
+        .send_and_confirm_transaction(
+            &tx,
+            RpcSendTransactionConfig::default(),
+            100,
+            Some(Duration::from_secs(5)),
+        )
+        .await;
+
+    assert!(
+        matches!(result, Ok(sig) if sig == tx.signatures[0]),
+        "the transaction confirmed on the second attempt, got {result:?}"
+    );
+    failed_read.assert();
+}
